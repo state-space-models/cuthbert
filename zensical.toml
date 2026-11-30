@@ -42,6 +42,7 @@ nav = [
       "api_cuthbert/gaussian/index.md",
       { "Exact Kalman" = "api_cuthbert/gaussian/kalman.md" },
       { "Moments" = "api_cuthbert/gaussian/moments.md" },
+      { "Quadrature" = "api_cuthbert/gaussian/quadrature.md" },
       { "Taylor" = "api_cuthbert/gaussian/taylor.md" },
     ] },
     { "Sequential Monte Carlo" = [
