@@ -11,7 +11,7 @@ from cuthbert import filter
 from cuthbert.gaussian import quadrature
 from cuthbert.inference import Filter
 from cuthbertlib.kalman.generate import generate_lgssm
-from cuthbertlib.quadrature import cubature, gauss_hermite, unscented
+from cuthbertlib.quadrature import cubature, gauss_hermite
 from tests.cuthbert.gaussian.test_kalman import std_kalman_filter
 
 
@@ -22,31 +22,12 @@ def config():
     jax.config.update("jax_enable_x64", False)
 
 
+# Unscented rules are rejected by `build_filter` until
+# https://github.com/state-space-models/cuthbert/issues/289 is fixed.
 QUADRATURES = {
     "cubature": cubature.weights,
-    "unscented": unscented.weights,
     "gauss_hermite": gauss_hermite.weights,
 }
-
-# Square root mode gives the wrong linearized noise covariance for the unscented
-# weights. Remove once https://github.com/state-space-models/cuthbert/issues/289 is
-# fixed; strict, so the suite fails as soon as these start passing.
-UNSCENTED_XFAIL = pytest.mark.xfail(strict=True, reason="Unscented weights, see #289")
-
-
-def _xfail_unscented(params: tuple) -> object:
-    """Marks a parameter set as xfail if it uses the unscented quadrature rule."""
-    return (
-        pytest.param(*params, marks=UNSCENTED_XFAIL)
-        if "unscented" in params
-        else params
-    )
-
-
-EXACT_QUADRATURES = [
-    pytest.param(name, marks=UNSCENTED_XFAIL) if name == "unscented" else name
-    for name in QUADRATURES
-]
 
 
 def load_quadrature_inference(
@@ -110,10 +91,9 @@ x_dims = [3]
 y_dims = [1, 2]
 num_time_steps = [1, 25]
 
-common_params = [
-    _xfail_unscented(params)
-    for params in itertools.product(seeds, x_dims, y_dims, num_time_steps, QUADRATURES)
-]
+common_params = list(
+    itertools.product(seeds, x_dims, y_dims, num_time_steps, QUADRATURES)
+)
 
 
 @pytest.mark.parametrize(
@@ -255,7 +235,7 @@ def _load_nonlinear_inference(chol_Q, chol_R, ys, quad):
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
-@pytest.mark.parametrize("quadrature_name", EXACT_QUADRATURES)
+@pytest.mark.parametrize("quadrature_name", QUADRATURES)
 def test_nonlinear_matches_sigma_point_filter(seed, quadrature_name):
     # With additive noise, the statistical linear regression form of the filter is
     # algebraically identical to the textbook sigma-point Kalman filter.

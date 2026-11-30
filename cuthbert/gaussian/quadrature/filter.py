@@ -13,8 +13,9 @@ Unlike the linearized moments Kalman filter, which linearizes `mean` around a
 single point with a Jacobian, the quadrature Kalman filter uses statistical linear
 regression: the best linear-Gaussian approximation in expectation under a Gaussian
 over $x$, with expectations computed by a sigma-point quadrature rule. Choosing the
-rule from `cuthbertlib.quadrature` recovers the cubature, unscented and
-Gauss-Hermite Kalman filters.
+rule from `cuthbertlib.quadrature` recovers the cubature and Gauss-Hermite Kalman
+filters. Unscented rules are not yet supported, see
+https://github.com/state-space-models/cuthbert/issues/289.
 
 See `cuthbertlib.quadrature` for more details.
 
@@ -32,6 +33,7 @@ from cuthbert.gaussian.quadrature.types import (
 )
 from cuthbert.inference import Filter
 from cuthbertlib.quadrature import Quadrature
+from cuthbertlib.quadrature.unscented import UnscentedQuadrature
 from cuthbertlib.types import ArrayLike
 
 
@@ -74,7 +76,7 @@ def build_filter(
         quadrature: Quadrature rule for the state dimension, e.g.
             `cuthbertlib.quadrature.cubature.weights(n_dim)`. Note that the number
             of sigma points of Gauss-Hermite rules grows exponentially with the
-            state dimension.
+            state dimension. Unscented rules are not yet supported.
         associative: If True, then the filter is suitable for associative scan, but
             assumes that the `state` is ignored in `get_dynamics_params` and
             `get_observation_params`.
@@ -84,7 +86,21 @@ def build_filter(
 
     Returns:
         Quadrature Kalman filter object.
+
+    Raises:
+        ValueError: If `quadrature` is an unscented rule. The square root
+            linearization weights the conditional noise by the unscented covariance
+            weights, which do not sum to one, so the filter would silently return
+            wrong results. See
+            https://github.com/state-space-models/cuthbert/issues/289.
     """
+    if isinstance(quadrature, UnscentedQuadrature):
+        raise ValueError(
+            "Unscented quadrature rules are not yet supported by the quadrature "
+            "Kalman filter, see "
+            "https://github.com/state-space-models/cuthbert/issues/289. "
+            "Use a cubature or Gauss-Hermite rule instead."
+        )
     if associative:
         return Filter(
             init_prepare=partial(
