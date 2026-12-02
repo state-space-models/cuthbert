@@ -8,7 +8,6 @@ from jax.scipy.linalg import cho_solve
 
 from cuthbertlib.linalg import tria
 from cuthbertlib.quadrature.common import Quadrature, SigmaPoints
-from cuthbertlib.quadrature.utils import cholesky_update_many
 from cuthbertlib.types import Array, ArrayLike
 
 __all__ = ["conditional_moments", "functional"]
@@ -42,7 +41,7 @@ def conditional_moments(
     if mode == "covariance":
         chol = jnp.linalg.cholesky(cov)
     else:
-        chol = cov
+        chol = tria(jnp.asarray(cov))
     x_pts: SigmaPoints = quadrature.get_sigma_points(m, chol)
 
     f_pts = SigmaPoints(vmap(mean_fn)(x_pts.points), x_pts.wm, x_pts.wc)
@@ -51,16 +50,17 @@ def conditional_moments(
     A = cho_solve((chol, True), Psi_x).T
     b = f_pts.mean - A @ m
     if mode != "covariance":
-        # This can probably be abstracted better.
-        sqrt_Phi = f_pts.sqrt
+        # Factor the regression residuals directly to avoid covariance downdates,
+        # which can lose small noise variances or fail for singular residuals.
+        residuals = f_pts.points - f_pts.mean - (x_pts.points - m) @ A.T
+        weighted_residuals = jnp.sqrt(x_pts.wc[:, None]) * residuals
 
         chol_pts = vmap(cov_fn)(x_pts.points)
         temp = jnp.sqrt(x_pts.wc[:, None, None]) * chol_pts
 
         # concatenate the blocks properly, it's a bit urk, but what can you do...
         temp = jnp.transpose(temp, [1, 0, 2]).reshape(temp.shape[1], -1)
-        chol_Q = tria(jnp.concatenate([sqrt_Phi, temp], axis=1))
-        chol_Q = cholesky_update_many(chol_Q, (A @ chol).T, -1.0)
+        chol_Q = tria(jnp.concatenate([weighted_residuals.T, temp], axis=1))
         return A, b, chol_Q
 
     V_pts = vmap(cov_fn)(x_pts.points)

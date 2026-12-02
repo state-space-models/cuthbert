@@ -49,6 +49,61 @@ class TestLinearize(chex.TestCase):
     def setUp(self):
         super().setUp()
 
+    @parameterized.parameters(cubature.weights, gauss_hermite.weights)
+    def test_generalized_sqrt(self, weights):
+        factor = jnp.array([[1.0, 1.0], [0.0, 1.0]])
+        A, b, chol_Q = conditional_moments(
+            lambda x: x,
+            lambda x: jnp.eye(2),
+            jnp.zeros(2),
+            factor,
+            weights(2),
+            mode="sqrt",
+        )
+        npt.assert_allclose(A, jnp.eye(2), atol=1e-6)
+        npt.assert_allclose(b, jnp.zeros(2), atol=1e-6)
+        npt.assert_allclose(chol_Q @ chol_Q.T, jnp.eye(2), atol=1e-6)
+
+    @parameterized.parameters(
+        itertools.product(
+            [cubature.weights, gauss_hermite.weights],
+            [[0.0, 1.0], [1e-4, 2e-4]],
+        )
+    )
+    def test_singular_and_small_noise_sqrt(self, weights, noise_std):
+        noise_factor = jnp.diag(jnp.array(noise_std, dtype=jnp.float32))
+        _, _, chol_Q = conditional_moments(
+            lambda x: x,
+            lambda x: noise_factor,
+            jnp.zeros(2, dtype=jnp.float32),
+            jnp.eye(2, dtype=jnp.float32),
+            weights(2),
+            mode="sqrt",
+        )
+        npt.assert_allclose(
+            chol_Q @ chol_Q.T, noise_factor @ noise_factor.T, rtol=1e-5, atol=1e-12
+        )
+
+    def test_nonlinear_sqrt_jit_and_grad(self):
+        mean, variance = 0.3, 0.7
+
+        def residual_variance(scale):
+            _, _, chol_Q = conditional_moments(
+                lambda x: scale * x**2,
+                lambda x: jnp.sqrt(0.2 + x**2).reshape(1, 1),
+                jnp.array([mean]),
+                jnp.array([[jnp.sqrt(variance)]]),
+                gauss_hermite.weights(1),
+                mode="sqrt",
+            )
+            return (chol_Q @ chol_Q.T)[0, 0]
+
+        scale = 1.2
+        value, grad = jax.jit(jax.value_and_grad(residual_variance))(scale)
+        expected = 2 * scale**2 * variance**2 + 0.2 + mean**2 + variance
+        npt.assert_allclose(value, expected, rtol=1e-5)
+        npt.assert_allclose(grad, 4 * scale * variance**2, rtol=1e-5)
+
     # @chex.all_variants(with_pmap=False, without_jit=False)
     @parameterized.parameters(
         itertools.product(
