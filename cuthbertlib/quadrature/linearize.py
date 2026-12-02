@@ -38,10 +38,11 @@ def conditional_moments(
             a full covariance matrix or as a square root factor depending on
             the `mode`.
     """
+    cov = jnp.asarray(cov)
     if mode == "covariance":
         chol = jnp.linalg.cholesky(cov)
     else:
-        chol = tria(jnp.asarray(cov))
+        chol = tria(cov)
     x_pts: SigmaPoints = quadrature.get_sigma_points(m, chol)
 
     f_pts = SigmaPoints(vmap(mean_fn)(x_pts.points), x_pts.wm, x_pts.wc)
