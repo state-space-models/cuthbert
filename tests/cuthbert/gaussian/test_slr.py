@@ -23,10 +23,9 @@ def config():
     jax.config.update("jax_enable_x64", False)
 
 
-# Unscented rules are rejected by `build_filter` and `build_smoother` until
-# https://github.com/state-space-models/cuthbert/issues/289 is fixed.
 QUADRATURES = {
     "cubature": cubature.weights,
+    "unscented": unscented.weights,
     "gauss_hermite": gauss_hermite.weights,
 }
 
@@ -350,18 +349,6 @@ def test_nonlinear_associative_matches_non_associative(seed, quadrature_name):
             rtol=1e-6,
             atol=1e-8,
         )
-
-
-def test_unscented_rejected():
-    quad = unscented.weights(2)
-
-    def get_params(state, model_inputs):
-        raise NotImplementedError
-
-    with pytest.raises(ValueError, match="Unscented"):
-        slr.build_filter(jnp.zeros(2), jnp.eye(2), get_params, get_params, quad)
-    with pytest.raises(ValueError, match="Unscented"):
-        slr.build_smoother(get_params, quad)
 
 
 @pytest.mark.parametrize(

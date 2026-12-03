@@ -26,15 +26,6 @@ QUADRATURES = {
     "gauss_hermite": gauss_hermite.weights,
 }
 
-# Square root mode gives the wrong linearized noise covariance for the unscented
-# weights. Remove once https://github.com/state-space-models/cuthbert/issues/289 is
-# fixed; strict, so the suite fails as soon as these start passing.
-UNSCENTED_XFAIL = pytest.mark.xfail(strict=True, reason="Unscented weights, see #289")
-EXACT_QUADRATURES = [
-    pytest.param(name, marks=UNSCENTED_XFAIL) if name == "unscented" else name
-    for name in QUADRATURES
-]
-
 
 def _random_chol(rng, dim):
     chol = rng.random((dim, dim)) + np.eye(dim)
@@ -45,7 +36,7 @@ def _random_chol(rng, dim):
 @pytest.mark.parametrize("dim_x", [1, 3])
 @pytest.mark.parametrize("dim_y", [1, 2])
 @pytest.mark.parametrize("seed", [0, 42])
-@pytest.mark.parametrize("quadrature_name", EXACT_QUADRATURES)
+@pytest.mark.parametrize("quadrature_name", QUADRATURES)
 def test_linear_conditional(dim_x, dim_y, seed, quadrature_name):
     # Statistical linear regression is exact for a linear-Gaussian conditional,
     # regardless of the Gaussian it is computed with respect to.

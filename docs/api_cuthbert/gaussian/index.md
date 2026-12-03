@@ -5,8 +5,8 @@
 specified conditional mean and (Cholesky) covariance functions.
 - [SLR](slr.md) - approximate Gaussian inference in state-space models, with
 specified conditional mean and (Cholesky) covariance functions linearized by
-statistical linear regression with sigma points (cubature or Gauss-Hermite Kalman
-filters and smoothers). Unscented rules are not yet supported.
+statistical linear regression with sigma points (cubature, Gauss-Hermite or
+unscented Kalman filters and smoothers).
 - [Taylor](taylor.md) - approximate Gaussian inference via linearization of log
 densities.
 

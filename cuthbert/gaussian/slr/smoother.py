@@ -12,8 +12,7 @@ $$
 The dynamics are linearized by statistical linear regression with respect to a
 Gaussian over the current state, with expectations computed by a sigma-point
 quadrature rule. Linearizing with respect to the filtering distribution recovers the
-cubature and Gauss-Hermite Rauch-Tung-Striebel smoothers. Unscented rules are not
-yet supported, see https://github.com/state-space-models/cuthbert/issues/289.
+cubature, Gauss-Hermite and unscented Rauch-Tung-Striebel smoothers.
 
 Parallelism via `associative_scan` is always supported, as the smoother is a
 linear-Gaussian smoother once the dynamics have been linearized.
@@ -34,7 +33,6 @@ from cuthbert.gaussian.kalman import (
     smoother_combine,
 )
 from cuthbert.gaussian.slr.types import GetDynamicsSLR
-from cuthbert.gaussian.slr.utils import check_quadrature
 from cuthbert.gaussian.types import LinearizedKalmanFilterState
 from cuthbert.inference import Smoother
 from cuthbertlib.kalman import smoothing
@@ -63,20 +61,14 @@ def build_smoother(
             covariance factor of the linearization Gaussian, from the filter state
             and model inputs.
         quadrature: Quadrature rule for the state dimension, e.g.
-            `cuthbertlib.quadrature.cubature.weights(n_dim)`. Unscented rules are
-            not yet supported.
+            `cuthbertlib.quadrature.cubature.weights(n_dim)`.
         store_gain: Whether to store the gain matrix in the smoother state.
         store_chol_cov_given_next: Whether to store the chol_cov_given_next matrix
             in the smoother state.
 
     Returns:
         SLR Kalman smoother object, suitable for associative scan.
-
-    Raises:
-        ValueError: If `quadrature` is an unscented rule, see
-            https://github.com/state-space-models/cuthbert/issues/289.
     """
-    check_quadrature(quadrature)
     return Smoother(
         smoother_prepare=partial(
             smoother_prepare,
