@@ -8,7 +8,7 @@ from jax import Array
 from jax.scipy.stats import multivariate_normal
 
 from cuthbert import filter
-from cuthbert.gaussian import quadrature
+from cuthbert.gaussian import slr
 from cuthbert.inference import Filter
 from cuthbertlib.kalman.generate import generate_lgssm
 from cuthbertlib.quadrature import cubature, gauss_hermite
@@ -30,7 +30,7 @@ QUADRATURES = {
 }
 
 
-def load_quadrature_inference(
+def load_slr_inference(
     m0: Array,
     chol_P0: Array,
     Fs: Array,
@@ -43,7 +43,7 @@ def load_quadrature_inference(
     quadrature_name: str,
     associative: bool = False,
 ) -> tuple[Filter, Array]:
-    """Builds quadrature Kalman filter object and model_inputs for a linear-Gaussian SSM.
+    """Builds SLR Kalman filter object and model_inputs for a linear-Gaussian SSM.
 
     The associative filter cannot use the state, so it linearizes with respect to
     the initial distribution. Statistical linear regression is exact for a linear
@@ -74,7 +74,7 @@ def load_quadrature_inference(
             ys[model_inputs - 1],
         )
 
-    filter_obj = quadrature.build_filter(
+    filter_obj = slr.build_filter(
         m0,
         chol_P0,
         dynamics_moments,
@@ -109,13 +109,13 @@ def test_offline_filter(seed, x_dim, y_dim, num_time_steps, quadrature_name):
         # Set an observation to nan
         ys = ys.at[1, 0].set(jnp.nan)
 
-    quadrature_filter, model_inputs = load_quadrature_inference(
+    slr_filter, model_inputs = load_slr_inference(
         m0, chol_P0, Fs, cs, chol_Qs, Hs, ds, chol_Rs, ys, quadrature_name
     )
-    assert not quadrature_filter.associative
+    assert not slr_filter.associative
 
-    init_state = quadrature_filter.init_prepare()
-    states = filter(quadrature_filter, model_inputs[1:], init_state, parallel=False)
+    init_state = slr_filter.init_prepare()
+    states = filter(slr_filter, model_inputs[1:], init_state, parallel=False)
     covs = states.chol_cov @ states.chol_cov.transpose(0, 2, 1)
 
     # Run the standard Kalman filter.
@@ -134,7 +134,7 @@ def test_offline_filter(seed, x_dim, y_dim, num_time_steps, quadrature_name):
     )
 
     # Run the associative filter both sequentially and in parallel.
-    associative_filter, _ = load_quadrature_inference(
+    associative_filter, _ = load_slr_inference(
         m0,
         chol_P0,
         Fs,
@@ -228,7 +228,7 @@ def _load_nonlinear_inference(chol_Q, chol_R, ys, quad):
             ys[model_inputs - 1],
         )
 
-    filter_obj = quadrature.build_filter(
+    filter_obj = slr.build_filter(
         m0, chol_P0, dynamics_moments, observation_moments, quad
     )
     return filter_obj, m0, chol_P0, jnp.arange(1, len(ys) + 1)
@@ -327,7 +327,7 @@ def test_nonlinear_associative_matches_non_associative(seed, quadrature_name):
     model_inputs = jnp.arange(1, num_time_steps + 1)
 
     def run(associative, parallel):
-        filter_obj = quadrature.build_filter(
+        filter_obj = slr.build_filter(
             m0,
             chol_P0,
             dynamics_moments,

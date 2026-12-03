@@ -3,10 +3,10 @@
 - [Exact Kalman](kalman.md) - exact inference in linear Gaussian state-space models.
 - [Moments](moments.md) - approximate Gaussian inference in state-space models, with
 specified conditional mean and (Cholesky) covariance functions.
-- [Quadrature](quadrature.md) - approximate Gaussian inference in state-space models,
-with specified conditional mean and (Cholesky) covariance functions linearized by
-sigma-point quadrature (cubature or Gauss-Hermite Kalman filters). Unscented rules
-are not yet supported.
+- [SLR](slr.md) - approximate Gaussian inference in state-space models, with
+specified conditional mean and (Cholesky) covariance functions linearized by
+statistical linear regression with sigma points (cubature or Gauss-Hermite Kalman
+filters). Unscented rules are not yet supported.
 - [Taylor](taylor.md) - approximate Gaussian inference via linearization of log
 densities.
 

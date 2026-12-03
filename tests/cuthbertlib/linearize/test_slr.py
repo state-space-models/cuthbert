@@ -4,7 +4,7 @@ import jax.numpy as jnp
 import numpy as np
 import pytest
 
-from cuthbertlib.linearize import linearize_quadrature
+from cuthbertlib.linearize import linearize_slr
 from cuthbertlib.quadrature import (
     conditional_moments,
     cubature,
@@ -59,7 +59,7 @@ def test_linear_conditional(dim_x, dim_y, seed, quadrature_name):
     def mean_and_chol_cov(x):
         return H @ x + d, jnp.asarray(chol_R)
 
-    H_lin, d_lin, chol_R_lin = linearize_quadrature(
+    H_lin, d_lin, chol_R_lin = linearize_slr(
         mean_and_chol_cov, m, chol_cov, QUADRATURES[quadrature_name](dim_x)
     )
 
@@ -85,9 +85,7 @@ def test_matches_conditional_moments(quadrature_name):
     chol_cov = jnp.array([[0.7, 0.0], [0.1, 0.5]])
     quad = QUADRATURES[quadrature_name](2)
 
-    H, d, chol_Q = linearize_quadrature(
-        lambda x: (mean_fn(x), chol_fn(x)), m, chol_cov, quad
-    )
+    H, d, chol_Q = linearize_slr(lambda x: (mean_fn(x), chol_fn(x)), m, chol_cov, quad)
     des_H, des_d, des_chol_Q = conditional_moments(
         mean_fn, chol_fn, m, chol_cov, quad, mode="sqrt"
     )

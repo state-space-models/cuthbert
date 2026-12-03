@@ -1,40 +1,31 @@
-"""Implements the associative quadrature Kalman filter.
-
-The dynamics and observation models are statistically linearized in
-`filter_prepare`, independently for each time step, with respect to linearization
-Gaussians that must not depend on the filter state (i.e. they are pre-defined or
-extracted from model inputs). The linearized models are then combined with the
-standard associative Kalman filtering operator.
-"""
+"""Implements the associative statistical linear regression (SLR) Kalman filter."""
 
 from cuthbert.gaussian.moments import non_associative_filter
 from cuthbert.gaussian.moments.associative_filter import filter_combine, init_prepare
-from cuthbert.gaussian.quadrature.types import (
-    GetDynamicsQuadrature,
-    GetObservationQuadrature,
+from cuthbert.gaussian.slr.types import (
+    GetDynamicsSLR,
+    GetObservationSLR,
 )
 from cuthbert.gaussian.types import LinearizedKalmanFilterState
 from cuthbertlib.kalman import filtering
-from cuthbertlib.linearize import linearize_quadrature
+from cuthbertlib.linearize import linearize_slr
 from cuthbertlib.quadrature import Quadrature
 from cuthbertlib.types import ArrayLike, ArrayTreeLike, KeyArray
 
-# init_prepare and filter_combine do not depend on the linearization method, so the
-# associative linearized moments ones are reused as is.
 __all__ = ["init_prepare", "filter_prepare", "filter_combine"]
 
 
 def filter_prepare(
     model_inputs: ArrayTreeLike,
     m0: ArrayLike,
-    get_dynamics_params: GetDynamicsQuadrature,
-    get_observation_params: GetObservationQuadrature,
+    get_dynamics_params: GetDynamicsSLR,
+    get_observation_params: GetObservationSLR,
     quadrature: Quadrature,
     key: KeyArray | None = None,
 ) -> LinearizedKalmanFilterState:
-    """Prepare a state for an associative quadrature Kalman filter step.
+    """Prepare a state for an associative SLR Kalman filter step.
 
-    Statistically linearizes the dynamics and observation models using the sigma
+    Uses SLR to linearize the dynamics and observation models with the sigma
     points of `quadrature` and builds the associative filtering element.
 
     The `state` passed to `get_dynamics_params` and `get_observation_params` is a
@@ -53,12 +44,12 @@ def filter_prepare(
             (generalised) Cholesky covariance function, the mean and Cholesky
             covariance factor of the linearization Gaussian, and the observation,
             from model inputs. The `state` argument must be ignored.
-        quadrature: Quadrature rule for the state dimension, e.g. from
+        quadrature: Quadrature rule to use, e.g. from
             `cuthbertlib.quadrature.cubature.weights`.
         key: JAX random key - not used.
 
     Returns:
-        Prepared state for the associative quadrature Kalman filter.
+        Prepared state for the associative SLR Kalman filter.
     """
     dummy_state = non_associative_filter.filter_prepare(model_inputs, m0)
     model_inputs = dummy_state.model_inputs
@@ -66,7 +57,7 @@ def filter_prepare(
     dynamics_mean_and_chol_cov_func, dynamics_lin_mean, dynamics_lin_chol_cov = (
         get_dynamics_params(dummy_state, model_inputs)
     )
-    F, c, chol_Q = linearize_quadrature(
+    F, c, chol_Q = linearize_slr(
         dynamics_mean_and_chol_cov_func,
         dynamics_lin_mean,
         dynamics_lin_chol_cov,
@@ -79,7 +70,7 @@ def filter_prepare(
         observation_lin_chol_cov,
         y,
     ) = get_observation_params(dummy_state, model_inputs)
-    H, d, chol_R = linearize_quadrature(
+    H, d, chol_R = linearize_slr(
         observation_mean_and_chol_cov_func,
         observation_lin_mean,
         observation_lin_chol_cov,

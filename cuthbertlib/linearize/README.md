@@ -25,9 +25,9 @@ respect to $x$ and therefore works with e.g. discrete or non-ordinal $y$.
 - `linearize_log_density`: Linearize a conditional log density around given points.
 - `linearize_moments`: Linearize conditional mean and Cholesky covariance functions
 around a given point.
-- `linearize_quadrature`: Statistically linearize conditional mean and Cholesky
-covariance functions with respect to a Gaussian, using sigma points from the
-[`quadrature`] sub-repository.
+- `linearize_slr`: Use statistical linear regression (SLR) to linearize conditional
+mean and Cholesky covariance functions with respect to a Gaussian, using sigma
+points from the [`quadrature`] sub-repository.
 - `linearize_taylor`: Linearize a log potential function around a given point using
 Taylor expansion.
 

@@ -1,7 +1,7 @@
-r"""Quadrature Kalman filter.
+r"""Statistical linear regression (SLR) Kalman filter.
 
 Takes a user provided conditional `mean` and `chol_cov` functions to define a
-conditionally linear Gaussian state space model.
+conditionally linear-Gaussian state space model.
 
 I.e., we approximate conditional densities as
 
@@ -10,26 +10,28 @@ p(y \mid x) \approx N(y \mid \mathrm{mean}(x), \mathrm{chol\_cov}(x) @ \mathrm{c
 $$
 
 Unlike the linearized moments Kalman filter, which linearizes `mean` around a
-single point with a Jacobian, the quadrature Kalman filter uses statistical linear
+single point with a Jacobian, the SLR Kalman filter uses statistical linear
 regression: the best linear-Gaussian approximation in expectation under a Gaussian
 over $x$, with expectations computed by a sigma-point quadrature rule. Choosing the
 rule from `cuthbertlib.quadrature` recovers the cubature and Gauss-Hermite Kalman
 filters. Unscented rules are not yet supported, see
 https://github.com/state-space-models/cuthbert/issues/289.
 
-See `cuthbertlib.quadrature` for more details.
-
 Parallelism via `associative_scan` is supported, but requires the `state` argument
 to be ignored in `get_dynamics_params` and `get_observation_params`.
 I.e. the linearization Gaussians are pre-defined or extracted from model inputs.
+
+References:
+    - Simo Särkkä and Lennart Svensson (2023). *Bayesian Filtering and Smoothing*,
+        2nd edition, Cambridge University Press. Section 9.5.
 """
 
 from functools import partial
 
-from cuthbert.gaussian.quadrature import associative_filter, non_associative_filter
-from cuthbert.gaussian.quadrature.types import (
-    GetDynamicsQuadrature,
-    GetObservationQuadrature,
+from cuthbert.gaussian.slr import associative_filter, non_associative_filter
+from cuthbert.gaussian.slr.types import (
+    GetDynamicsSLR,
+    GetObservationSLR,
 )
 from cuthbert.inference import Filter
 from cuthbertlib.quadrature import Quadrature
@@ -40,12 +42,12 @@ from cuthbertlib.types import ArrayLike
 def build_filter(
     m0: ArrayLike,
     chol_P0: ArrayLike,
-    get_dynamics_params: GetDynamicsQuadrature,
-    get_observation_params: GetObservationQuadrature,
+    get_dynamics_params: GetDynamicsSLR,
+    get_observation_params: GetObservationSLR,
     quadrature: Quadrature,
     associative: bool = False,
 ) -> Filter:
-    """Build quadrature Kalman inference filter.
+    """Build SLR Kalman inference filter.
 
     The Gaussians that the models are linearized with respect to are returned by
     `get_dynamics_params` and `get_observation_params`.
@@ -85,7 +87,7 @@ def build_filter(
             Gaussians.
 
     Returns:
-        Quadrature Kalman filter object.
+        SLR Kalman filter object.
 
     Raises:
         ValueError: If `quadrature` is an unscented rule. The square root
