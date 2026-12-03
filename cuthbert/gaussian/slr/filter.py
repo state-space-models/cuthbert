@@ -33,9 +33,9 @@ from cuthbert.gaussian.slr.types import (
     GetDynamicsSLR,
     GetObservationSLR,
 )
+from cuthbert.gaussian.slr.utils import check_quadrature
 from cuthbert.inference import Filter
 from cuthbertlib.quadrature import Quadrature
-from cuthbertlib.quadrature.unscented import UnscentedQuadrature
 from cuthbertlib.types import ArrayLike
 
 
@@ -96,13 +96,7 @@ def build_filter(
             wrong results. See
             https://github.com/state-space-models/cuthbert/issues/289.
     """
-    if isinstance(quadrature, UnscentedQuadrature):
-        raise ValueError(
-            "Unscented quadrature rules are not yet supported by the quadrature "
-            "Kalman filter, see "
-            "https://github.com/state-space-models/cuthbert/issues/289. "
-            "Use a cubature or Gauss-Hermite rule instead."
-        )
+    check_quadrature(quadrature)
     if associative:
         return Filter(
             init_prepare=partial(

@@ -21,7 +21,9 @@ class GetDynamicsSLR(Protocol):
         SLR linearizes the dynamics with respect to. Typically this is
         the previous filtering distribution, `(state.mean, state.chol_cov)`.
 
-        `associative_scan` is only supported when `state` is ignored.
+        For the associative filter, `state` is not the previous filtering
+        distribution and must be ignored. The smoother receives the filter state at
+        time t and supports `associative_scan` either way.
 
         Args:
             state: NamedTuple containing `mean`, `chol_cov` and `mean_prev` attributes.

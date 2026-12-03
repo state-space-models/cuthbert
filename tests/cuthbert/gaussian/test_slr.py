@@ -7,12 +7,13 @@ import pytest
 from jax import Array
 from jax.scipy.stats import multivariate_normal
 
-from cuthbert import filter
+from cuthbert import filter, smoother
 from cuthbert.gaussian import slr
 from cuthbert.inference import Filter
 from cuthbertlib.kalman.generate import generate_lgssm
-from cuthbertlib.quadrature import cubature, gauss_hermite
+from cuthbertlib.quadrature import cubature, gauss_hermite, unscented
 from tests.cuthbert.gaussian.test_kalman import std_kalman_filter
+from tests.cuthbertlib.kalman.test_smoothing import std_kalman_smoother
 
 
 @pytest.fixture(scope="module", autouse=True)
@@ -22,7 +23,7 @@ def config():
     jax.config.update("jax_enable_x64", False)
 
 
-# Unscented rules are rejected by `build_filter` until
+# Unscented rules are rejected by `build_filter` and `build_smoother` until
 # https://github.com/state-space-models/cuthbert/issues/289 is fixed.
 QUADRATURES = {
     "cubature": cubature.weights,
@@ -346,6 +347,130 @@ def test_nonlinear_associative_matches_non_associative(seed, quadrature_name):
         chex.assert_trees_all_close(
             run(associative=True, parallel=parallel),
             expected,
+            rtol=1e-6,
+            atol=1e-8,
+        )
+
+
+def test_unscented_rejected():
+    quad = unscented.weights(2)
+
+    def get_params(state, model_inputs):
+        raise NotImplementedError
+
+    with pytest.raises(ValueError, match="Unscented"):
+        slr.build_filter(jnp.zeros(2), jnp.eye(2), get_params, get_params, quad)
+    with pytest.raises(ValueError, match="Unscented"):
+        slr.build_smoother(get_params, quad)
+
+
+@pytest.mark.parametrize(
+    "seed,x_dim,y_dim,num_time_steps,quadrature_name", common_params
+)
+def test_smoother(seed, x_dim, y_dim, num_time_steps, quadrature_name):
+    # Statistical linear regression is exact for a linear-Gaussian state-space model.
+    m0, chol_P0, Fs, cs, chol_Qs, Hs, ds, chol_Rs, ys = generate_lgssm(
+        seed, x_dim, y_dim, num_time_steps
+    )
+
+    slr_filter, model_inputs = load_slr_inference(
+        m0, chol_P0, Fs, cs, chol_Qs, Hs, ds, chol_Rs, ys, quadrature_name
+    )
+
+    def dynamics_moments(state, model_inputs):
+        def dynamics_mean_and_chol_cov_func(x):
+            return Fs[model_inputs - 1] @ x + cs[model_inputs - 1], chol_Qs[
+                model_inputs - 1
+            ]
+
+        return dynamics_mean_and_chol_cov_func, state.mean, state.chol_cov
+
+    slr_smoother = slr.build_smoother(
+        dynamics_moments, QUADRATURES[quadrature_name](x_dim), store_gain=True
+    )
+    assert slr_smoother.associative
+
+    # Run the filter and the standard Kalman smoother.
+    filt_states = filter(slr_filter, model_inputs[1:], slr_filter.init_prepare())
+    filt_covs = filt_states.chol_cov @ filt_states.chol_cov.transpose(0, 2, 1)
+    Qs = chol_Qs @ chol_Qs.transpose(0, 2, 1)
+    (des_means, des_covs), des_cross_covs = std_kalman_smoother(
+        filt_states.mean, filt_covs, Fs, cs, Qs
+    )
+
+    for parallel in (False, True):
+        smoother_states = smoother(
+            slr_smoother, filt_states, model_inputs, parallel=parallel
+        )
+        covs = smoother_states.chol_cov @ smoother_states.chol_cov.transpose(0, 2, 1)
+        cross_covs = smoother_states.gain[:-1] @ covs[1:]
+        chex.assert_trees_all_close(
+            (smoother_states.mean, covs, cross_covs),
+            (des_means, des_covs, des_cross_covs),
+            rtol=1e-6,
+            atol=1e-8,
+        )
+
+        default_mi = smoother(slr_smoother, filt_states, parallel=parallel)
+        chex.assert_trees_all_close(default_mi, smoother_states, rtol=1e-10)
+
+
+def _std_sigma_point_smoother(filt_means, filt_covs, Q, quad):
+    """Textbook additive-noise sigma-point Rauch-Tung-Striebel smoother."""
+
+    def body(carry, inp):
+        smooth_m, smooth_P = carry
+        m, P = inp
+        pts = quad.get_sigma_points(m, jnp.linalg.cholesky(P))
+        f_pts = jax.vmap(_dynamics_fn)(pts.points)
+        pred_m = pts.wm @ f_pts
+        pred_P = (f_pts - pred_m).T @ (pts.wc[:, None] * (f_pts - pred_m)) + Q
+        cross_cov = (pts.points - m).T @ (pts.wc[:, None] * (f_pts - pred_m))
+        gain = jnp.linalg.solve(pred_P, cross_cov.T).T
+        smooth_m = m + gain @ (smooth_m - pred_m)
+        smooth_P = P + gain @ (smooth_P - pred_P) @ gain.T
+        return (smooth_m, smooth_P), (smooth_m, smooth_P)
+
+    _, (means, covs) = jax.lax.scan(
+        body,
+        (filt_means[-1], filt_covs[-1]),
+        (filt_means[:-1], filt_covs[:-1]),
+        reverse=True,
+    )
+    means = jnp.concatenate([means, filt_means[-1:]])
+    covs = jnp.concatenate([covs, filt_covs[-1:]])
+    return means, covs
+
+
+@pytest.mark.parametrize("seed", [0, 1, 2])
+@pytest.mark.parametrize("quadrature_name", QUADRATURES)
+def test_nonlinear_smoother_matches_sigma_point_smoother(seed, quadrature_name):
+    # With additive noise and linearization with respect to the filtering
+    # distribution, the SLR smoother is algebraically identical to the textbook
+    # sigma-point Rauch-Tung-Striebel smoother.
+    quad = QUADRATURES[quadrature_name](2)
+    chol_Q = jnp.array([[0.3, 0.0], [0.1, 0.2]])
+    chol_R = jnp.array([[0.4]])
+    ys = 1.0 + jnp.abs(jax.random.normal(jax.random.key(seed), (10, 1)))
+
+    filter_obj, _, _, model_inputs = _load_nonlinear_inference(chol_Q, chol_R, ys, quad)
+    filt_states = filter(filter_obj, model_inputs, filter_obj.init_prepare())
+    filt_covs = filt_states.chol_cov @ filt_states.chol_cov.transpose(0, 2, 1)
+
+    def dynamics_moments(state, model_inputs):
+        return lambda x: (_dynamics_fn(x), chol_Q), state.mean, state.chol_cov
+
+    smoother_obj = slr.build_smoother(dynamics_moments, quad)
+    des_means, des_covs = _std_sigma_point_smoother(
+        filt_states.mean, filt_covs, chol_Q @ chol_Q.T, quad
+    )
+
+    for parallel in (False, True):
+        smoother_states = smoother(smoother_obj, filt_states, parallel=parallel)
+        covs = smoother_states.chol_cov @ smoother_states.chol_cov.transpose(0, 2, 1)
+        chex.assert_trees_all_close(
+            (smoother_states.mean, covs),
+            (des_means, des_covs),
             rtol=1e-6,
             atol=1e-8,
         )
