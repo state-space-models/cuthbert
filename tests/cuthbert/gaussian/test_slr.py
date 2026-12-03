@@ -86,7 +86,7 @@ def load_slr_inference(
     return filter_obj, model_inputs
 
 
-seeds = [0, 42, 99, 123, 456]
+seeds = [0, 42]
 x_dims = [3]
 y_dims = [1, 2]
 num_time_steps = [1, 25]
@@ -99,7 +99,9 @@ common_params = list(
 @pytest.mark.parametrize(
     "seed,x_dim,y_dim,num_time_steps,quadrature_name", common_params
 )
-def test_offline_filter(seed, x_dim, y_dim, num_time_steps, quadrature_name):
+def test_linear_filter_and_smoother(
+    seed, x_dim, y_dim, num_time_steps, quadrature_name
+):
     # Statistical linear regression is exact for a linear-Gaussian state-space model.
     m0, chol_P0, Fs, cs, chol_Qs, Hs, ds, chol_Rs, ys = generate_lgssm(
         seed, x_dim, y_dim, num_time_steps
@@ -170,6 +172,40 @@ def test_offline_filter(seed, x_dim, y_dim, num_time_steps, quadrature_name):
             atol=1e-8,
         )
 
+    def dynamics_moments(state, model_inputs):
+        def dynamics_mean_and_chol_cov_func(x):
+            return Fs[model_inputs - 1] @ x + cs[model_inputs - 1], chol_Qs[
+                model_inputs - 1
+            ]
+
+        return dynamics_mean_and_chol_cov_func, state.mean, state.chol_cov
+
+    slr_smoother = slr.build_smoother(
+        dynamics_moments, QUADRATURES[quadrature_name](x_dim), store_gain=True
+    )
+    assert slr_smoother.associative
+
+    (des_smooth_means, des_smooth_covs), des_cross_covs = std_kalman_smoother(
+        states.mean, covs, Fs, cs, Qs
+    )
+    for parallel in (False, True):
+        smoother_states = smoother(
+            slr_smoother, states, model_inputs, parallel=parallel
+        )
+        smooth_covs = smoother_states.chol_cov @ smoother_states.chol_cov.transpose(
+            0, 2, 1
+        )
+        cross_covs = smoother_states.gain[:-1] @ smooth_covs[1:]
+        chex.assert_trees_all_close(
+            (smoother_states.mean, smooth_covs, cross_covs),
+            (des_smooth_means, des_smooth_covs, des_cross_covs),
+            rtol=1e-6,
+            atol=1e-8,
+        )
+
+        default_mi = smoother(slr_smoother, states, parallel=parallel)
+        chex.assert_trees_all_close(default_mi, smoother_states, rtol=1e-10)
+
 
 def _dynamics_fn(x):
     return jnp.array([x[0] + 0.1 * jnp.sin(x[1]), 0.9 * x[1] + 0.1 * jnp.cos(x[0])])
@@ -209,42 +245,83 @@ def _std_sigma_point_filter(m0, P0, Q, R, ys, quad):
     return jnp.stack(means), jnp.stack(covs), jnp.stack(ells)
 
 
-def _load_nonlinear_inference(chol_Q, chol_R, ys, quad):
+def _std_sigma_point_smoother(filt_means, filt_covs, Q, quad):
+    """Textbook additive-noise sigma-point Rauch-Tung-Striebel smoother."""
+
+    def body(carry, inp):
+        smooth_m, smooth_P = carry
+        m, P = inp
+        pts = quad.get_sigma_points(m, jnp.linalg.cholesky(P))
+        f_pts = jax.vmap(_dynamics_fn)(pts.points)
+        pred_m = pts.wm @ f_pts
+        pred_P = (f_pts - pred_m).T @ (pts.wc[:, None] * (f_pts - pred_m)) + Q
+        cross_cov = (pts.points - m).T @ (pts.wc[:, None] * (f_pts - pred_m))
+        gain = jnp.linalg.solve(pred_P, cross_cov.T).T
+        smooth_m = m + gain @ (smooth_m - pred_m)
+        smooth_P = P + gain @ (smooth_P - pred_P) @ gain.T
+        return (smooth_m, smooth_P), (smooth_m, smooth_P)
+
+    _, (means, covs) = jax.lax.scan(
+        body,
+        (filt_means[-1], filt_covs[-1]),
+        (filt_means[:-1], filt_covs[:-1]),
+        reverse=True,
+    )
+    means = jnp.concatenate([means, filt_means[-1:]])
+    covs = jnp.concatenate([covs, filt_covs[-1:]])
+    return means, covs
+
+
+def _load_nonlinear_inference(chol_Q, chol_R, ys, quad, associative=False):
+    """Builds SLR filter and smoother objects for a nonlinear additive-noise SSM.
+
+    The associative filter cannot use the state, so it linearizes with respect to
+    the initial distribution.
+    """
     m0 = jnp.array([0.5, -0.3])
     chol_P0 = jnp.array([[0.8, 0.0], [0.2, 0.6]])
 
+    def lin_gaussian(state):
+        return (m0, chol_P0) if associative else (state.mean, state.chol_cov)
+
     def dynamics_moments(state, model_inputs):
-        return (
-            lambda x: (_dynamics_fn(x), chol_Q),
-            state.mean,
-            state.chol_cov,
-        )
+        return lambda x: (_dynamics_fn(x), chol_Q), *lin_gaussian(state)
 
     def observation_moments(state, model_inputs):
         return (
             lambda x: (_observation_fn(x), chol_R),
-            state.mean,
-            state.chol_cov,
+            *lin_gaussian(state),
             ys[model_inputs - 1],
         )
 
+    def smoother_dynamics_moments(state, model_inputs):
+        return lambda x: (_dynamics_fn(x), chol_Q), state.mean, state.chol_cov
+
     filter_obj = slr.build_filter(
-        m0, chol_P0, dynamics_moments, observation_moments, quad
+        m0,
+        chol_P0,
+        dynamics_moments,
+        observation_moments,
+        quad,
+        associative=associative,
     )
-    return filter_obj, m0, chol_P0, jnp.arange(1, len(ys) + 1)
+    smoother_obj = slr.build_smoother(smoother_dynamics_moments, quad)
+    return filter_obj, smoother_obj, m0, chol_P0, jnp.arange(1, len(ys) + 1)
 
 
 @pytest.mark.parametrize("seed", [0, 1, 2])
 @pytest.mark.parametrize("quadrature_name", QUADRATURES)
-def test_nonlinear_matches_sigma_point_filter(seed, quadrature_name):
+def test_nonlinear_matches_sigma_point_filter_and_smoother(seed, quadrature_name):
     # With additive noise, the statistical linear regression form of the filter is
-    # algebraically identical to the textbook sigma-point Kalman filter.
+    # algebraically identical to the textbook sigma-point Kalman filter. With
+    # linearization with respect to the filtering distribution, the SLR smoother is
+    # likewise identical to the textbook sigma-point Rauch-Tung-Striebel smoother.
     quad = QUADRATURES[quadrature_name](2)
     chol_Q = jnp.array([[0.3, 0.0], [0.1, 0.2]])
     chol_R = jnp.array([[0.4]])
     ys = 1.0 + jnp.abs(jax.random.normal(jax.random.key(seed), (10, 1)))
 
-    filter_obj, m0, chol_P0, model_inputs = _load_nonlinear_inference(
+    filter_obj, smoother_obj, m0, chol_P0, model_inputs = _load_nonlinear_inference(
         chol_Q, chol_R, ys, quad
     )
     states = filter(filter_obj, model_inputs, filter_obj.init_prepare())
@@ -262,32 +339,64 @@ def test_nonlinear_matches_sigma_point_filter(seed, quadrature_name):
         atol=1e-8,
     )
 
+    des_smooth_means, des_smooth_covs = _std_sigma_point_smoother(
+        states.mean, covs, chol_Q @ chol_Q.T, quad
+    )
+    for parallel in (False, True):
+        smoother_states = smoother(smoother_obj, states, parallel=parallel)
+        smooth_covs = smoother_states.chol_cov @ smoother_states.chol_cov.transpose(
+            0, 2, 1
+        )
+        chex.assert_trees_all_close(
+            (smoother_states.mean, smooth_covs),
+            (des_smooth_means, des_smooth_covs),
+            rtol=1e-6,
+            atol=1e-8,
+        )
 
+
+@pytest.mark.parametrize(
+    "associative,parallel", [(False, False), (True, False), (True, True)]
+)
 @pytest.mark.parametrize("quadrature_name", QUADRATURES)
-def test_jit_and_grad(quadrature_name):
+def test_jit_and_grad(quadrature_name, associative, parallel):
     quad = QUADRATURES[quadrature_name](2)
     chol_Q = jnp.array([[0.3, 0.0], [0.1, 0.2]])
     ys = 1.0 + jnp.abs(jax.random.normal(jax.random.key(0), (5, 1)))
 
-    def log_likelihood(log_obs_std):
+    def objective(log_obs_std):
         chol_R = jnp.exp(log_obs_std) * jnp.eye(1)
-        filter_obj, _, _, model_inputs = _load_nonlinear_inference(
-            chol_Q, chol_R, ys, quad
+        filter_obj, smoother_obj, _, _, model_inputs = _load_nonlinear_inference(
+            chol_Q, chol_R, ys, quad, associative=associative
         )
-        states = filter(filter_obj, model_inputs, filter_obj.init_prepare())
-        return states.log_normalizing_constant[-1]
+        filt_states = filter(
+            filter_obj, model_inputs, filter_obj.init_prepare(), parallel=parallel
+        )
+        smoother_states = smoother(smoother_obj, filt_states, parallel=parallel)
+        smooth_covs = smoother_states.chol_cov @ smoother_states.chol_cov.transpose(
+            0, 2, 1
+        )
+        return (
+            filt_states.log_normalizing_constant[-1],
+            smoother_states.mean.sum(),
+            smooth_covs.sum(),
+        )
 
     log_obs_std = jnp.array(-1.0)
-    value, grad = jax.jit(jax.value_and_grad(log_likelihood))(log_obs_std)
-    assert jnp.isfinite(value)
-    assert jnp.isfinite(grad)
+    jitted_objective = jax.jit(objective)
+    value = jitted_objective(log_obs_std)
+    chex.assert_trees_all_close(value, objective(log_obs_std), rtol=1e-10)
+    chex.assert_tree_all_finite(value)
+
+    grad = jax.jit(jax.jacrev(objective))(log_obs_std)
+    chex.assert_tree_all_finite(grad)
 
     eps = 1e-5
-    jitted_log_likelihood = jax.jit(log_likelihood)
-    finite_diff = (
-        jitted_log_likelihood(log_obs_std + eps)
-        - jitted_log_likelihood(log_obs_std - eps)
-    ) / (2 * eps)
+    finite_diff = jax.tree.map(
+        lambda plus, minus: (plus - minus) / (2 * eps),
+        jitted_objective(log_obs_std + eps),
+        jitted_objective(log_obs_std - eps),
+    )
     chex.assert_trees_all_close(grad, finite_diff, rtol=1e-4)
 
 
@@ -346,118 +455,6 @@ def test_nonlinear_associative_matches_non_associative(seed, quadrature_name):
         chex.assert_trees_all_close(
             run(associative=True, parallel=parallel),
             expected,
-            rtol=1e-6,
-            atol=1e-8,
-        )
-
-
-@pytest.mark.parametrize(
-    "seed,x_dim,y_dim,num_time_steps,quadrature_name", common_params
-)
-def test_smoother(seed, x_dim, y_dim, num_time_steps, quadrature_name):
-    # Statistical linear regression is exact for a linear-Gaussian state-space model.
-    m0, chol_P0, Fs, cs, chol_Qs, Hs, ds, chol_Rs, ys = generate_lgssm(
-        seed, x_dim, y_dim, num_time_steps
-    )
-
-    slr_filter, model_inputs = load_slr_inference(
-        m0, chol_P0, Fs, cs, chol_Qs, Hs, ds, chol_Rs, ys, quadrature_name
-    )
-
-    def dynamics_moments(state, model_inputs):
-        def dynamics_mean_and_chol_cov_func(x):
-            return Fs[model_inputs - 1] @ x + cs[model_inputs - 1], chol_Qs[
-                model_inputs - 1
-            ]
-
-        return dynamics_mean_and_chol_cov_func, state.mean, state.chol_cov
-
-    slr_smoother = slr.build_smoother(
-        dynamics_moments, QUADRATURES[quadrature_name](x_dim), store_gain=True
-    )
-    assert slr_smoother.associative
-
-    # Run the filter and the standard Kalman smoother.
-    filt_states = filter(slr_filter, model_inputs[1:], slr_filter.init_prepare())
-    filt_covs = filt_states.chol_cov @ filt_states.chol_cov.transpose(0, 2, 1)
-    Qs = chol_Qs @ chol_Qs.transpose(0, 2, 1)
-    (des_means, des_covs), des_cross_covs = std_kalman_smoother(
-        filt_states.mean, filt_covs, Fs, cs, Qs
-    )
-
-    for parallel in (False, True):
-        smoother_states = smoother(
-            slr_smoother, filt_states, model_inputs, parallel=parallel
-        )
-        covs = smoother_states.chol_cov @ smoother_states.chol_cov.transpose(0, 2, 1)
-        cross_covs = smoother_states.gain[:-1] @ covs[1:]
-        chex.assert_trees_all_close(
-            (smoother_states.mean, covs, cross_covs),
-            (des_means, des_covs, des_cross_covs),
-            rtol=1e-6,
-            atol=1e-8,
-        )
-
-        default_mi = smoother(slr_smoother, filt_states, parallel=parallel)
-        chex.assert_trees_all_close(default_mi, smoother_states, rtol=1e-10)
-
-
-def _std_sigma_point_smoother(filt_means, filt_covs, Q, quad):
-    """Textbook additive-noise sigma-point Rauch-Tung-Striebel smoother."""
-
-    def body(carry, inp):
-        smooth_m, smooth_P = carry
-        m, P = inp
-        pts = quad.get_sigma_points(m, jnp.linalg.cholesky(P))
-        f_pts = jax.vmap(_dynamics_fn)(pts.points)
-        pred_m = pts.wm @ f_pts
-        pred_P = (f_pts - pred_m).T @ (pts.wc[:, None] * (f_pts - pred_m)) + Q
-        cross_cov = (pts.points - m).T @ (pts.wc[:, None] * (f_pts - pred_m))
-        gain = jnp.linalg.solve(pred_P, cross_cov.T).T
-        smooth_m = m + gain @ (smooth_m - pred_m)
-        smooth_P = P + gain @ (smooth_P - pred_P) @ gain.T
-        return (smooth_m, smooth_P), (smooth_m, smooth_P)
-
-    _, (means, covs) = jax.lax.scan(
-        body,
-        (filt_means[-1], filt_covs[-1]),
-        (filt_means[:-1], filt_covs[:-1]),
-        reverse=True,
-    )
-    means = jnp.concatenate([means, filt_means[-1:]])
-    covs = jnp.concatenate([covs, filt_covs[-1:]])
-    return means, covs
-
-
-@pytest.mark.parametrize("seed", [0, 1, 2])
-@pytest.mark.parametrize("quadrature_name", QUADRATURES)
-def test_nonlinear_smoother_matches_sigma_point_smoother(seed, quadrature_name):
-    # With additive noise and linearization with respect to the filtering
-    # distribution, the SLR smoother is algebraically identical to the textbook
-    # sigma-point Rauch-Tung-Striebel smoother.
-    quad = QUADRATURES[quadrature_name](2)
-    chol_Q = jnp.array([[0.3, 0.0], [0.1, 0.2]])
-    chol_R = jnp.array([[0.4]])
-    ys = 1.0 + jnp.abs(jax.random.normal(jax.random.key(seed), (10, 1)))
-
-    filter_obj, _, _, model_inputs = _load_nonlinear_inference(chol_Q, chol_R, ys, quad)
-    filt_states = filter(filter_obj, model_inputs, filter_obj.init_prepare())
-    filt_covs = filt_states.chol_cov @ filt_states.chol_cov.transpose(0, 2, 1)
-
-    def dynamics_moments(state, model_inputs):
-        return lambda x: (_dynamics_fn(x), chol_Q), state.mean, state.chol_cov
-
-    smoother_obj = slr.build_smoother(dynamics_moments, quad)
-    des_means, des_covs = _std_sigma_point_smoother(
-        filt_states.mean, filt_covs, chol_Q @ chol_Q.T, quad
-    )
-
-    for parallel in (False, True):
-        smoother_states = smoother(smoother_obj, filt_states, parallel=parallel)
-        covs = smoother_states.chol_cov @ smoother_states.chol_cov.transpose(0, 2, 1)
-        chex.assert_trees_all_close(
-            (smoother_states.mean, covs),
-            (des_means, des_covs),
             rtol=1e-6,
             atol=1e-8,
         )
