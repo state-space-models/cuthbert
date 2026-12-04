@@ -19,7 +19,7 @@ extend-select = ["D"]
 convention = "google"
 
 [tool.ty.src]
-exclude = ["tests"]
+exclude = ["tests", "pkg/*/hatch_build.py"]
 
 [tool.pytest]
 [tool.pytest.ini_options]

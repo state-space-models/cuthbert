@@ -1,5 +1,5 @@
 [build-system]
-requires = ["hatchling"]
+requires = ["hatchling>=1.19"]
 build-backend = "hatchling.build"
 
 [project]
@@ -37,12 +37,10 @@ cuthbertlib = { workspace = true }
 [tool.hatch.build]
 dev-mode-dirs = ["../.."]
 
+[tool.hatch.build.hooks.custom]
+
 [tool.hatch.build.targets.wheel]
 packages = ["cuthbert"]
 
-[tool.hatch.build.targets.wheel.force-include]
-"../../cuthbert" = "cuthbert"
-
 [tool.hatch.build.targets.sdist.force-include]
 "../../cuthbert" = "cuthbert"
-"../../README.md" = "README.md"
