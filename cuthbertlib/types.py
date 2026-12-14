@@ -20,3 +20,10 @@ LogConditionalDensity: TypeAlias = Callable[
 LogConditionalDensityAux: TypeAlias = Callable[
     [ArrayTreeLike, ArrayTreeLike], tuple[ScalarArray, ArrayTree]
 ]
+
+MeanAndCholCovFunc: TypeAlias = Callable[
+    [ArrayLike], tuple[Array, Array]
+]  # x -> (E[Y | x], generalised Cholesky factor of Cov[Y | x])
+MeanAndCholCovFuncAux: TypeAlias = Callable[
+    [ArrayLike], tuple[Array, Array, ArrayTree]
+]  # As MeanAndCholCovFunc, plus an auxiliary value.

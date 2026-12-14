@@ -3,8 +3,7 @@
 from typing import Protocol
 
 from cuthbert.gaussian.types import LinearizedKalmanFilterState
-from cuthbertlib.linearize.moments import MeanAndCholCovFunc
-from cuthbertlib.types import Array, ArrayTreeLike
+from cuthbertlib.types import Array, ArrayTreeLike, MeanAndCholCovFunc
 
 
 class GetDynamicsMoments(Protocol):

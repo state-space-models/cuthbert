@@ -1,14 +1,16 @@
 """Implements moment-based linearization."""
 
-from typing import Callable, cast, overload
+from typing import cast, overload
 
 import jax
 from jax.typing import ArrayLike
 
-from cuthbertlib.types import Array, ArrayTree
-
-MeanAndCholCovFunc = Callable[[ArrayLike], tuple[Array, Array]]
-MeanAndCholCovFuncAux = Callable[[ArrayLike], tuple[Array, Array, ArrayTree]]
+from cuthbertlib.types import (
+    Array,
+    ArrayTree,
+    MeanAndCholCovFunc,
+    MeanAndCholCovFuncAux,
+)
 
 
 @overload

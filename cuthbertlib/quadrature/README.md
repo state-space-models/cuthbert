@@ -24,15 +24,18 @@ $$
 A, b, Q = \textrm{arg min } \mathbb{E}_{N(X \mid m, P)}\left[\textrm{KL}(p(y \mid X) \| N(y; AX + b, Q)\right].
 $$
 
-This can be done either directly in the covariance form (where $\Sigma$ is provided and $Q$ is obtained as covariance matrices) or in the square-root form, more stable but computationally more expensive (where $\Sigma$ is provided as a Cholesky decomposition and $L$ obtained such that $Q = L L^{T}$ is the covariance matrix of interest).
+All covariances are handled in square-root form: $P$, $\Sigma$ and the
+conditional covariance $c(x)$ are given as generalised Cholesky factors (a
+lower-triangular matrix $C$ with $C C^\top$ equal to the covariance), and $Q$ is
+returned as a generalised Cholesky factor $L$ with $Q = L L^\top$. This is more
+numerically stable and allows singular noise covariances.
 
 A typical call to the library would then be:
 
 ```python
-mean_fn = lambda x: jnp.sin(x)
-cov_fn = lambda x: 1e-3 * jnp.eye(2)
+mean_and_chol_cov_fn = lambda x: (jnp.sin(x), 1e-3 * jnp.eye(2))
 quadrature_method = quadrature.gauss_hermite.weights(n_dim=2, order=3)
 m = jnp.zeros((2,))
-cov = jnp.eye(2)
-A, b, Q = quadrature.conditional_moments(mean_fn, cov_fn, m, cov, quadrature_method, mode="covariance")
+chol_cov = jnp.eye(2)
+A, b, L = quadrature.conditional_moments(mean_and_chol_cov_fn, m, chol_cov, quadrature_method)
 ```
