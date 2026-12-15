@@ -22,13 +22,13 @@ class SigmaPoints(NamedTuple):
 
     Methods:
         mean: Computes the mean of the sigma points.
-        covariance: Computes the covariance between the sigma points and the other
-            sigma points (or itself).
+        covariance: Computes the cross-covariance with other sigma points.
         sqrt: Computes a square root of the covariance matrix of the sigma points.
 
     References:
-        Simo Särkkä, Lennard Svensson. *Bayesian Filtering and Smoothing.*
-            In: Cambridge University Press 2023.
+        - Särkkä, S. and Svensson, L. (2023). [*Bayesian Filtering and
+          Smoothing*](https://doi.org/10.1017/9781108917407), 2nd ed.
+          Cambridge University Press.
     """
 
     points: Array
@@ -44,22 +44,19 @@ class SigmaPoints(NamedTuple):
         """
         return jnp.dot(self.wm, self.points)
 
-    # Should this be property too?
-    def covariance(self, other: Self | None = None) -> Array:
-        """Computes the covariance between the sigma points and the other sigma points.
+    def covariance(self, other: Self) -> Array:
+        """Computes the cross-covariance between these sigma points and `other`.
 
         Args:
-            other: The optional other sigma points.
+            other: Sigma points at the same quadrature nodes, for example the
+                images of these points under a function. The covariance weights of
+                `self` are used.
 
         Returns:
-            The covariance matrix.
+            The cross-covariance matrix.
         """
-        mean = self.mean
-        if other is None:
-            return _cov(self.wc, self.points, mean, self.points, mean)
-
-        other_mean = other.mean
-        return _cov(self.wc, self.points, mean, other.points, other_mean)
+        deviations = (self.points - self.mean).T * self.wc
+        return deviations @ (other.points - other.mean)
 
     @property
     def sqrt(self) -> Array:
@@ -88,15 +85,3 @@ class Quadrature(Protocol):
             SigmaPoints: The sigma points.
         """
         ...
-
-
-def _cov(
-    wc: Array,
-    x_pts: Array,
-    x_mean: Array,
-    y_points: Array,
-    y_mean: Array,
-) -> Array:
-    one = (x_pts - x_mean[None, :]).T * wc[None, :]
-    two = y_points - y_mean[None, :]
-    return jnp.dot(one, two)

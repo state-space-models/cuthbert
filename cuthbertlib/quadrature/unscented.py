@@ -66,14 +66,16 @@ def weights(
         UnscentedQuadrature: The quadrature object with the weights and sigma-points.
 
     References:
-        - https://groups.seas.harvard.edu/courses/cs281/papers/unscented.pdf
+        - Wan, E. A. and van der Merwe, R. (2000). [*The Unscented Kalman Filter
+          for Nonlinear Estimation*](https://groups.seas.harvard.edu/courses/cs281/papers/unscented.pdf).
+          IEEE Adaptive Systems for Signal Processing, Communications, and
+          Control Symposium.
     """
     if kappa is None:
         kappa = 3.0 + n_dim
 
     lamda = alpha**2 * (n_dim + kappa) - n_dim
     wm = jnp.full(2 * n_dim + 1, 1 / (2 * (n_dim + lamda)))
-
     wm = wm.at[0].set(lamda / (n_dim + lamda))
-    wc = wm.at[0].set(lamda / (n_dim + lamda) + (1 - alpha**2 + beta))
+    wc = wm.at[0].add(1 - alpha**2 + beta)
     return UnscentedQuadrature(wm=wm, wc=wc, lamda=lamda)

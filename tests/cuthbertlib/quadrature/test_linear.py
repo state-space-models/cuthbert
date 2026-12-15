@@ -11,9 +11,9 @@ from cuthbertlib.quadrature import cubature, gauss_hermite, unscented
 from cuthbertlib.quadrature.linearize import conditional_moments, functional
 
 QUADRATURES = [
-    {"name": "cubature", "params": []},
-    {"name": "unscented", "params": (1.0, 0.0, None)},
-    {"name": "gauss_hermite", "params": []},
+    cubature.weights,
+    partial(unscented.weights, alpha=1.0, beta=0.0),
+    gauss_hermite.weights,
 ]
 DIMENSIONS = [1, 2, 3]
 
@@ -26,21 +26,7 @@ def linear_conditional_moments(x, a, b, chol_q):
     return a @ x + b, chol_q
 
 
-def get_quadrature(quadrature, dim, *params):
-    if quadrature["name"] == "cubature":
-        return cubature.weights(dim)
-    elif quadrature["name"] == "unscented":
-        return unscented.weights(dim, *quadrature["params"])
-    elif quadrature["name"] == "gauss_hermite":
-        return gauss_hermite.weights(dim)
-    else:
-        raise ValueError(f"Unknown quadrature method: {quadrature['name']}")
-
-
 class TestLinearize(chex.TestCase):
-    def setUp(self):
-        super().setUp()
-
     @parameterized.parameters(cubature.weights, gauss_hermite.weights)
     def test_generalized_sqrt(self, weights):
         factor = jnp.array([[1.0, 1.0], [0.0, 1.0]])
@@ -90,7 +76,6 @@ class TestLinearize(chex.TestCase):
         npt.assert_allclose(value, expected, rtol=1e-5)
         npt.assert_allclose(grad, 4 * scale * variance**2, rtol=1e-5)
 
-    # @chex.all_variants(with_pmap=False, without_jit=False)
     @parameterized.parameters(
         itertools.product(
             [0, 1, 2, 3, 4],
@@ -102,7 +87,7 @@ class TestLinearize(chex.TestCase):
         key = jax.random.key(seed)
         dim_x, dim_y = dim_xy
         key_m, key_P, key_A, key_b, key_Q = jax.random.split(key, 5)
-        weights = get_quadrature(quadrature, dim_x)
+        weights = quadrature(dim_x)
 
         m = jax.random.normal(key_m, (dim_x,))
         P = jax.random.normal(key_P, (dim_x, 3 * dim_x))
@@ -133,7 +118,7 @@ class TestLinearize(chex.TestCase):
         key = jax.random.key(seed)
         dim_x, dim_y = dim_xy
         key_m, key_P, key_A, key_b, key_Q = jax.random.split(key, 5)
-        weights = get_quadrature(quadrature, dim_x)
+        weights = quadrature(dim_x)
 
         m = jax.random.normal(key_m, (dim_x,))
         P = jax.random.normal(key_P, (dim_x, 3 * dim_x))

@@ -11,9 +11,6 @@ SEEDS = [0, 1, 2, 3, 4]
 
 
 class TestCubatureIsUnscented(chex.TestCase):
-    def setUp(self):
-        super().setUp()
-
     @parameterized.parameters(itertools.product(DIMENSIONS, SEEDS))
     def test_cubature_is_unscented(self, dim, seed):
         np.random.seed(seed)

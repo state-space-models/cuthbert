@@ -21,7 +21,7 @@ This approximation is done by minimizing (approximately for the latter, exactly
 for the former) the expected [Kullback-Leibler divergence](https://en.wikipedia.org/wiki/Kullback%E2%80%93Leibler_divergence)
 
 $$
-A, b, Q = \textrm{arg min } \mathbb{E}_{N(X \mid m, P)}\left[\textrm{KL}(p(y \mid X) \| N(y; AX + b, Q)\right].
+A, b, Q = \textrm{arg min } \mathbb{E}_{N(X \mid m, P)}\left[\textrm{KL}(p(y \mid X) \| N(y; AX + b, Q))\right].
 $$
 
 All covariances are handled in square-root form: $P$, $\Sigma$ and the
@@ -33,7 +33,7 @@ numerically stable and allows singular noise covariances.
 A typical call to the library would then be:
 
 ```python
-mean_and_chol_cov_fn = lambda x: (jnp.sin(x), 1e-3 * jnp.eye(2))
+mean_and_chol_cov_fn = lambda x: (jnp.sin(x), jnp.sqrt(1e-3) * jnp.eye(2))
 quadrature_method = quadrature.gauss_hermite.weights(n_dim=2, order=3)
 m = jnp.zeros((2,))
 chol_cov = jnp.eye(2)

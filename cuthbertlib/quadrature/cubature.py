@@ -3,10 +3,9 @@
 from typing import NamedTuple
 
 import jax.numpy as jnp
-import numpy as np
-from jax.typing import ArrayLike
 
-from cuthbertlib.quadrature.common import Quadrature, SigmaPoints
+from cuthbertlib.quadrature.common import SigmaPoints
+from cuthbertlib.types import Array, ArrayLike
 
 __all__ = ["weights", "CubatureQuadrature"]
 
@@ -17,12 +16,13 @@ class CubatureQuadrature(NamedTuple):
     Attributes:
         wm: The mean weights.
         wc: The covariance weights.
-        xi: The sigma points.
+        xi: The unit sigma points, for a standard normal distribution. They are
+            shifted and scaled by the mean and Cholesky factor in `get_sigma_points`.
     """
 
-    wm: ArrayLike
-    wc: ArrayLike
-    xi: ArrayLike
+    wm: Array
+    wc: Array
+    xi: Array
 
     def get_sigma_points(self, m: ArrayLike, chol: ArrayLike) -> SigmaPoints:
         """Get the sigma points.
@@ -38,20 +38,14 @@ class CubatureQuadrature(NamedTuple):
 
 
 def get_sigma_points(
-    m: ArrayLike, chol: ArrayLike, xi: ArrayLike, wm: ArrayLike, wc: ArrayLike
+    m: ArrayLike, chol: ArrayLike, xi: Array, wm: Array, wc: Array
 ) -> SigmaPoints:
     # TODO: Add docstring here
-    m = jnp.asarray(m)
-    chol = jnp.asarray(chol)
-    xi = jnp.asarray(xi)
-    wm = jnp.asarray(wm)
-    wc = jnp.asarray(wc)
-    sigma_points = m[None, :] + jnp.dot(chol, xi.T).T
-
+    sigma_points = jnp.asarray(m) + xi @ jnp.asarray(chol).T
     return SigmaPoints(sigma_points, wm, wc)
 
 
-def weights(n_dim: int) -> Quadrature:
+def weights(n_dim: int) -> CubatureQuadrature:
     """Computes the weights associated with the spherical cubature method.
 
     The number of sigma-points is 2 * n_dim.
@@ -63,11 +57,12 @@ def weights(n_dim: int) -> Quadrature:
         The quadrature object with the weights and sigma-points.
 
     References:
-        Simo Särkkä, Lennard Svensson. *Bayesian Filtering and Smoothing.*
-            In: Cambridge University Press 2023.
+        - Särkkä, S. and Svensson, L. (2023). [*Bayesian Filtering and
+          Smoothing*](https://doi.org/10.1017/9781108917407), 2nd ed.
+          Cambridge University Press.
     """
-    wm = np.ones(shape=(2 * n_dim,)) / (2 * n_dim)
+    wm = jnp.full(2 * n_dim, 1 / (2 * n_dim))
     wc = wm
-    xi = np.concatenate([np.eye(n_dim), -np.eye(n_dim)], axis=0) * np.sqrt(n_dim)
+    xi = jnp.concatenate([jnp.eye(n_dim), -jnp.eye(n_dim)], axis=0) * jnp.sqrt(n_dim)
 
     return CubatureQuadrature(wm=wm, wc=wc, xi=xi)
