@@ -1,16 +1,14 @@
-"""Implements quadrature-based linearization of conditional moments and functional."""
+"""Implements quadrature-based linearization of conditional distributions."""
 
 from typing import Callable
 
+import jax
 import jax.numpy as jnp
-from jax import vmap
 from jax.scipy.linalg import cho_solve
 
 from cuthbertlib.linalg import tria
-from cuthbertlib.quadrature.common import Quadrature, SigmaPoints
+from cuthbertlib.quadrature.types import Quadrature
 from cuthbertlib.types import Array, ArrayLike, MeanAndCholCovFunc
-
-__all__ = ["conditional_moments", "functional"]
 
 
 def conditional_moments(
@@ -44,24 +42,27 @@ def conditional_moments(
             square-root (generalised Cholesky) factor.
     """
     chol = tria(jnp.asarray(chol_cov))
-    x_pts: SigmaPoints = quadrature.get_sigma_points(m, chol)
+    x_pts = quadrature.get_sigma_points(m, chol)
 
-    mean_pts, chol_pts = vmap(mean_and_chol_cov_fn)(x_pts.points)
-    f_pts = SigmaPoints(mean_pts, x_pts.wm, x_pts.wc)
-    Psi_x = x_pts.covariance(f_pts)
+    mean_pts, chol_pts = jax.vmap(mean_and_chol_cov_fn)(x_pts.points)
+    y_pts = x_pts._replace(points=mean_pts)
+    y_mean = y_pts.mean
+    cross_cov = x_pts.covariance(y_pts)
 
-    A = cho_solve((chol, True), Psi_x).T
-    b = f_pts.mean - A @ m
+    A = cho_solve((chol, True), cross_cov).T
+    b = y_mean - A @ m
 
     # Factor the regression residuals directly to avoid covariance downdates,
     # which can lose small noise variances or fail for singular residuals.
-    residuals = f_pts.points - f_pts.mean - (x_pts.points - m) @ A.T
+    residuals = mean_pts - y_mean - (x_pts.points - m) @ A.T
     weighted_residuals = jnp.sqrt(x_pts.wc[:, None]) * residuals
 
-    temp = jnp.sqrt(x_pts.wc[:, None, None]) * chol_pts
+    weighted_chol_pts = jnp.sqrt(x_pts.wc[:, None, None]) * chol_pts
     # Lay the per-point factors side by side: (n_pts, d, k) -> (d, n_pts * k).
-    temp = jnp.transpose(temp, [1, 0, 2]).reshape(temp.shape[1], -1)
-    chol_Q = tria(jnp.concatenate([weighted_residuals.T, temp], axis=1))
+    weighted_chol_pts = jnp.transpose(weighted_chol_pts, [1, 0, 2]).reshape(
+        weighted_chol_pts.shape[1], -1
+    )
+    chol_Q = tria(jnp.concatenate([weighted_residuals.T, weighted_chol_pts], axis=1))
     return A, b, chol_Q
 
 
