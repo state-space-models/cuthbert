@@ -29,8 +29,8 @@ from functools import partial
 
 from cuthbert.gaussian.quadrature import associative_filter, non_associative_filter
 from cuthbert.gaussian.quadrature.types import (
-    GetDynamicsSLR,
-    GetObservationSLR,
+    GetDynamicsLinearizationParams,
+    GetObservationLinearizationParams,
 )
 from cuthbert.inference import Filter
 from cuthbertlib.quadrature import Quadrature
@@ -40,8 +40,8 @@ from cuthbertlib.types import ArrayLike
 def build_filter(
     m0: ArrayLike,
     chol_P0: ArrayLike,
-    get_dynamics_params: GetDynamicsSLR,
-    get_observation_params: GetObservationSLR,
+    get_dynamics_params: GetDynamicsLinearizationParams,
+    get_observation_params: GetObservationLinearizationParams,
     quadrature: Quadrature,
     associative: bool = False,
 ) -> Filter:

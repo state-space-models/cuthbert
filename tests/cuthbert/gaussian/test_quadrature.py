@@ -30,7 +30,7 @@ QUADRATURES = {
 }
 
 
-def load_slr_inference(
+def load_quadrature_inference(
     m0: Array,
     chol_P0: Array,
     Fs: Array,
@@ -43,7 +43,7 @@ def load_slr_inference(
     quadrature_name: str,
     associative: bool = False,
 ) -> tuple[Filter, Array]:
-    """Builds SLR Kalman filter object and model_inputs for a linear-Gaussian SSM.
+    """Builds a Gaussian filter using quadrature and model_inputs for a linear-Gaussian SSM.
 
     The associative filter cannot use the state, so it linearizes with respect to
     the initial distribution. Statistical linear regression is exact for a linear
@@ -111,13 +111,13 @@ def test_linear_filter_and_smoother(
         # Set an observation to nan
         ys = ys.at[1, 0].set(jnp.nan)
 
-    slr_filter, model_inputs = load_slr_inference(
+    quadrature_filter, model_inputs = load_quadrature_inference(
         m0, chol_P0, Fs, cs, chol_Qs, Hs, ds, chol_Rs, ys, quadrature_name
     )
-    assert not slr_filter.associative
+    assert not quadrature_filter.associative
 
-    init_state = slr_filter.init_prepare()
-    states = filter(slr_filter, model_inputs[1:], init_state, parallel=False)
+    init_state = quadrature_filter.init_prepare()
+    states = filter(quadrature_filter, model_inputs[1:], init_state, parallel=False)
     covs = states.chol_cov @ states.chol_cov.transpose(0, 2, 1)
 
     # Run the standard Kalman filter.
@@ -136,7 +136,7 @@ def test_linear_filter_and_smoother(
     )
 
     # Run the associative filter both sequentially and in parallel.
-    associative_filter, _ = load_slr_inference(
+    associative_filter, _ = load_quadrature_inference(
         m0,
         chol_P0,
         Fs,
@@ -180,17 +180,17 @@ def test_linear_filter_and_smoother(
 
         return dynamics_mean_and_chol_cov_func, state.mean, state.chol_cov
 
-    slr_smoother = quadrature.build_smoother(
+    quadrature_smoother = quadrature.build_smoother(
         dynamics_moments, QUADRATURES[quadrature_name](x_dim), store_gain=True
     )
-    assert slr_smoother.associative
+    assert quadrature_smoother.associative
 
     (des_smooth_means, des_smooth_covs), des_cross_covs = std_kalman_smoother(
         states.mean, covs, Fs, cs, Qs
     )
     for parallel in (False, True):
         smoother_states = smoother(
-            slr_smoother, states, model_inputs, parallel=parallel
+            quadrature_smoother, states, model_inputs, parallel=parallel
         )
         smooth_covs = smoother_states.chol_cov @ smoother_states.chol_cov.transpose(
             0, 2, 1
@@ -203,7 +203,7 @@ def test_linear_filter_and_smoother(
             atol=1e-8,
         )
 
-        default_mi = smoother(slr_smoother, states, parallel=parallel)
+        default_mi = smoother(quadrature_smoother, states, parallel=parallel)
         chex.assert_trees_all_close(default_mi, smoother_states, rtol=1e-10)
 
 
@@ -273,7 +273,7 @@ def _std_sigma_point_smoother(filt_means, filt_covs, Q, quad):
 
 
 def _load_nonlinear_inference(chol_Q, chol_R, ys, quad, associative=False):
-    """Builds SLR filter and smoother objects for a nonlinear additive-noise SSM.
+    """Builds filter and smoother objects using quadrature for a nonlinear additive-noise SSM.
 
     The associative filter cannot use the state, so it linearizes with respect to
     the initial distribution.
@@ -314,7 +314,7 @@ def _load_nonlinear_inference(chol_Q, chol_R, ys, quad, associative=False):
 def test_nonlinear_matches_sigma_point_filter_and_smoother(seed, quadrature_name):
     # With additive noise, the statistical linear regression form of the filter is
     # algebraically identical to the textbook sigma-point Kalman filter. With
-    # linearization with respect to the filtering distribution, the SLR smoother is
+    # linearization with respect to the filtering distribution, the smoother is
     # likewise identical to the textbook sigma-point Rauch-Tung-Striebel smoother.
     quad = QUADRATURES[quadrature_name](2)
     chol_Q = jnp.array([[0.3, 0.0], [0.1, 0.2]])

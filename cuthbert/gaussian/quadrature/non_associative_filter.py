@@ -5,13 +5,13 @@ from cuthbert.gaussian.moments.non_associative_filter import (
     init_prepare,
 )
 from cuthbert.gaussian.quadrature.types import (
-    GetDynamicsSLR,
-    GetObservationSLR,
+    GetDynamicsLinearizationParams,
+    GetObservationLinearizationParams,
 )
 from cuthbert.gaussian.types import LinearizedKalmanFilterState
 from cuthbert.gaussian.utils import linearized_kalman_filter_state_dummy_elem
 from cuthbertlib.kalman import filtering
-from cuthbertlib.linearize import linearize_slr
+from cuthbertlib.linearize import linearize_quadrature
 from cuthbertlib.quadrature import Quadrature
 
 __all__ = ["init_prepare", "filter_prepare", "filter_combine"]
@@ -20,13 +20,13 @@ __all__ = ["init_prepare", "filter_prepare", "filter_combine"]
 def filter_combine(
     state_1: LinearizedKalmanFilterState,
     state_2: LinearizedKalmanFilterState,
-    get_dynamics_params: GetDynamicsSLR,
-    get_observation_params: GetObservationSLR,
+    get_dynamics_params: GetDynamicsLinearizationParams,
+    get_observation_params: GetObservationLinearizationParams,
     quadrature: Quadrature,
 ) -> LinearizedKalmanFilterState:
     """Combine previous filter state with state prepared with latest model inputs.
 
-    Applies a Gaussian predict and filter update, using SLR to linearize the
+    Applies a Gaussian predict and filter update, using statistical linear regression to linearize the
     dynamics and observation models with the sigma points of `quadrature`.
     The Cholesky factor of each linearization Gaussian must be invertible.
     Not suitable for associative scan.
@@ -53,7 +53,7 @@ def filter_combine(
     dynamics_mean_and_chol_cov_func, dynamics_lin_mean, dynamics_lin_chol_cov = (
         get_dynamics_params(state_1, state_2.model_inputs)
     )
-    F, c, chol_Q = linearize_slr(
+    F, c, chol_Q = linearize_quadrature(
         dynamics_mean_and_chol_cov_func,
         dynamics_lin_mean,
         dynamics_lin_chol_cov,
@@ -77,7 +77,7 @@ def filter_combine(
         observation_lin_chol_cov,
         y,
     ) = get_observation_params(predict_state, state_2.model_inputs)
-    H, d, chol_R = linearize_slr(
+    H, d, chol_R = linearize_quadrature(
         observation_mean_and_chol_cov_func,
         observation_lin_mean,
         observation_lin_chol_cov,

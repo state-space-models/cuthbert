@@ -8,6 +8,6 @@ from cuthbert.gaussian.quadrature import (
 from cuthbert.gaussian.quadrature.filter import build_filter
 from cuthbert.gaussian.quadrature.smoother import build_smoother
 from cuthbert.gaussian.quadrature.types import (
-    GetDynamicsSLR,
-    GetObservationSLR,
+    GetDynamicsLinearizationParams,
+    GetObservationLinearizationParams,
 )

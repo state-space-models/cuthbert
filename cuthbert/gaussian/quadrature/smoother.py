@@ -32,17 +32,17 @@ from cuthbert.gaussian.kalman import (
     convert_filter_to_smoother_state,
     smoother_combine,
 )
-from cuthbert.gaussian.quadrature.types import GetDynamicsSLR
+from cuthbert.gaussian.quadrature.types import GetDynamicsLinearizationParams
 from cuthbert.gaussian.types import LinearizedKalmanFilterState
 from cuthbert.inference import Smoother
 from cuthbertlib.kalman import smoothing
-from cuthbertlib.linearize import linearize_slr
+from cuthbertlib.linearize import linearize_quadrature
 from cuthbertlib.quadrature import Quadrature
 from cuthbertlib.types import ArrayTreeLike, KeyArray
 
 
 def build_smoother(
-    get_dynamics_params: GetDynamicsSLR,
+    get_dynamics_params: GetDynamicsLinearizationParams,
     quadrature: Quadrature,
     store_gain: bool = False,
     store_chol_cov_given_next: bool = False,
@@ -91,7 +91,7 @@ def smoother_prepare(
     filter_state: LinearizedKalmanFilterState,
     model_inputs: ArrayTreeLike,
     *,
-    get_dynamics_params: GetDynamicsSLR,
+    get_dynamics_params: GetDynamicsLinearizationParams,
     quadrature: Quadrature,
     store_gain: bool = False,
     store_chol_cov_given_next: bool = False,
@@ -125,7 +125,7 @@ def smoother_prepare(
     dynamics_mean_and_chol_cov_func, dynamics_lin_mean, dynamics_lin_chol_cov = (
         get_dynamics_params(filter_state, model_inputs)
     )
-    F, c, chol_Q = linearize_slr(
+    F, c, chol_Q = linearize_quadrature(
         dynamics_mean_and_chol_cov_func,
         dynamics_lin_mean,
         dynamics_lin_chol_cov,

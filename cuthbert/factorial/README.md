@@ -58,7 +58,7 @@ factorializer = cuthbert.factorial.gaussian.build_factorializer(get_factorial_in
 
 # Load inference method, with parameter extraction functions defined for factorial inference
 kalman_filter = cuthbert.gaussian.kalman.build_filter(
-    m0=m0,   # Shape (F, d) i.e. includes factorial dimension
+    m0=m0,  # Shape (F, d) i.e. includes factorial dimension
     chol_P0=chol_P0,  # Shape (F, d, d)
     get_dynamics_params=get_dynamics_params,  # Dynamics specified to act on joint local state
     get_observation_params=get_observation_params,  # Observation specified to act on joint local state
@@ -72,7 +72,9 @@ for t in range(T):
     model_inputs_t = tree.map(lambda x: x[t], filter_model_inputs)
     local_state = factorializer.extract_and_join(prev_factorial_state, model_inputs_t)
     prepare_state = kalman_filter.filter_prepare(model_inputs_t)
-    local_joint_filtered_state = kalman_filter.filter_combine(local_state, prepare_state)
+    local_joint_filtered_state = kalman_filter.filter_combine(
+        local_state, prepare_state
+    )
     factorial_state = factorializer.marginalize_and_insert(
         local_joint_filtered_state, factorial_state, model_inputs_t
     )
@@ -85,10 +87,12 @@ Note that associative/parallel filtering is not supported for factorial filterin
 init_factorial_state = kalman_filter.init_prepare()
 init_factorial_state = factorializer.factorialize_init_state(init_factorial_state)
 
-local_filter_states, final_factorial_state = (
-    cuthbert.factorial.filter(
-        kalman_filter, factorializer, filter_model_inputs, init_factorial_state, output_factorial=False
-    )
+local_filter_states, final_factorial_state = cuthbert.factorial.filter(
+    kalman_filter,
+    factorializer,
+    filter_model_inputs,
+    init_factorial_state,
+    output_factorial=False,
 )
 ```
 

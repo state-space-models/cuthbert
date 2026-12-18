@@ -1,4 +1,4 @@
-r"""Implements statistical linear regression (SLR) linearization."""
+r"""Implements statistical linear regression (SLR) linearization using quadrature."""
 
 from typing import cast, overload
 
@@ -8,7 +8,7 @@ from cuthbertlib.types import Array, ArrayLike, ArrayTree
 
 
 @overload
-def linearize_slr(
+def linearize_quadrature(
     mean_and_chol_cov_function: MeanAndCholCovFunc,
     m: ArrayLike,
     chol_cov: ArrayLike,
@@ -16,7 +16,7 @@ def linearize_slr(
     has_aux: bool = False,
 ) -> tuple[Array, Array, Array]: ...
 @overload
-def linearize_slr(
+def linearize_quadrature(
     mean_and_chol_cov_function: MeanAndCholCovFuncAux,
     m: ArrayLike,
     chol_cov: ArrayLike,
@@ -25,14 +25,14 @@ def linearize_slr(
 ) -> tuple[Array, Array, Array, ArrayTree]: ...
 
 
-def linearize_slr(
+def linearize_quadrature(
     mean_and_chol_cov_function: MeanAndCholCovFunc | MeanAndCholCovFuncAux,
     m: ArrayLike,
     chol_cov: ArrayLike,
     quadrature: Quadrature,
     has_aux: bool = False,
 ) -> tuple[Array, Array, Array] | tuple[Array, Array, Array, ArrayTree]:
-    r"""Uses SLR to linearize conditional mean and chol_cov functions.
+    r"""Uses SLR and quadrature to linearize conditional mean and chol_cov functions.
 
     Takes a function `mean_and_chol_cov_function(x)` that returns the
     conditional mean and Cholesky factor of the covariance matrix of the distribution
