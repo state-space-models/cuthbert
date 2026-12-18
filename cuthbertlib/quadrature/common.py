@@ -27,7 +27,7 @@ class SigmaPoints(NamedTuple):
         sqrt: Computes a square root of the covariance matrix of the sigma points.
 
     References:
-        Simo Särkkä, Lennard Svensson. *Bayesian Filtering and Smoothing.*
+        Simo Särkkä, Lennart Svensson. *Bayesian Filtering and Smoothing.*
             In: Cambridge University Press 2023.
     """
 

@@ -34,5 +34,7 @@ cov_fn = lambda x: 1e-3 * jnp.eye(2)
 quadrature_method = quadrature.gauss_hermite.weights(n_dim=2, order=3)
 m = jnp.zeros((2,))
 cov = jnp.eye(2)
-A, b, Q = quadrature.conditional_moments(mean_fn, cov_fn, m, cov, quadrature_method, mode="covariance")
+A, b, Q = quadrature.conditional_moments(
+    mean_fn, cov_fn, m, cov, quadrature_method, mode="covariance"
+)
 ```

@@ -18,7 +18,7 @@ kalman_filter = cuthbert.gaussian.kalman.build_filter(
     chol_P0=chol_P0,
     get_dynamics_params=get_dynamics_params,
     get_observation_params=get_observation_params,
-)   # build_filter function takes all inference-specific arguments, swap this out for different inference methods.
+)  # build_filter function takes all inference-specific arguments, swap this out for different inference methods.
 
 # Online inference
 state = kalman_filter.init_prepare()

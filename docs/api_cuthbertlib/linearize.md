@@ -4,4 +4,6 @@
 
 ::: cuthbertlib.linearize.moments
 
+::: cuthbertlib.linearize.quadrature
+
 ::: cuthbertlib.linearize.taylor
