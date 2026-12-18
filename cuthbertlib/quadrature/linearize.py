@@ -1,144 +1,103 @@
-"""Implements quadrature-based linearization of conditional moments and functional."""
+"""Implements quadrature-based linearization of conditional distributions."""
 
 from typing import Callable
 
+import jax
 import jax.numpy as jnp
-from jax import vmap
 from jax.scipy.linalg import cho_solve
 
 from cuthbertlib.linalg import tria
-from cuthbertlib.quadrature.common import Quadrature, SigmaPoints
-from cuthbertlib.types import Array, ArrayLike
-
-__all__ = ["conditional_moments", "functional"]
+from cuthbertlib.quadrature.types import Quadrature
+from cuthbertlib.types import Array, ArrayLike, MeanAndCholCovFunc
 
 
 def conditional_moments(
-    mean_fn: Callable[[ArrayLike], Array],
-    cov_fn: Callable[[ArrayLike], Array],
+    mean_and_chol_cov_fn: MeanAndCholCovFunc,
     m: ArrayLike,
-    cov: ArrayLike,
+    chol_cov: ArrayLike,
     quadrature: Quadrature,
-    mode: str = "covariance",
 ) -> tuple[Array, Array, Array]:
     r"""Linearizes the conditional mean and covariance of a Gaussian distribution.
 
+    For $X \sim N(m, P)$ with $P = \mathrm{chol\_cov} \, \mathrm{chol\_cov}^\top$ and
+    a conditional distribution of $Y$ given $X = x$ with mean $\mu(x)$ and covariance
+    $\Sigma(x) = C(x) C(x)^\top$, computes the statistical linear regression
+    $Y \approx A X + b + \epsilon$ with $\epsilon \sim N(0, L L^\top)$, using the
+    sigma points of `quadrature`.
+
+    The covariance is computed in square-root form throughout, so $C(x)$ may be
+    singular. `chol_cov` must be invertible.
+
     Args:
-        mean_fn: The mean function $\mathbb{E}[Y \mid x] =$ `mean_fn(x)`.
-        cov_fn: The covariance function $\mathbb{C}[Y \mid x] =$ `cov_fn(x)`.
+        mean_and_chol_cov_fn: A callable that returns the conditional mean
+            $\mathbb{E}[Y \mid x]$ and a generalised Cholesky factor of the
+            conditional covariance $\mathbb{C}[Y \mid x]$ for a given input `x`.
         m: The mean of the Gaussian distribution.
-        cov: The covariance of the Gaussian distribution.
+        chol_cov: A generalised Cholesky factor of the covariance of the Gaussian
+            distribution.
         quadrature: The quadrature object with the weights and sigma-points.
-        mode: The mode of the covariance. Default is 'covariance', which means that cov
-            and cov_fn are given as covariance matrices.
-            Otherwise, the Cholesky factor of the covariances are given.
 
     Returns:
-        A, b, Q where A, b are the linearized model parameters and Q is either given as
-            a full covariance matrix or as a square root factor depending on
-            the `mode`.
+        A, b, L: The linearized model parameters, where $L$ is a lower-triangular
+            square-root (generalised Cholesky) factor.
     """
-    cov = jnp.asarray(cov)
-    if mode == "covariance":
-        chol = jnp.linalg.cholesky(cov)
-    else:
-        chol = tria(cov)
-    x_pts: SigmaPoints = quadrature.get_sigma_points(m, chol)
+    x_pts = quadrature.get_sigma_points(m, chol_cov)
+    mean_pts, chol_pts = jax.vmap(mean_and_chol_cov_fn)(x_pts.points)
+    y_pts = x_pts._replace(points=mean_pts)
+    y_mean = y_pts.mean
+    cross_cov = x_pts.covariance(y_pts)
 
-    f_pts = SigmaPoints(vmap(mean_fn)(x_pts.points), x_pts.wm, x_pts.wc)
-    Psi_x = x_pts.covariance(f_pts)
+    A = cho_solve((chol_cov, True), cross_cov).T
+    b = y_mean - A @ m
 
-    A = cho_solve((chol, True), Psi_x).T
-    b = f_pts.mean - A @ m
-    if mode != "covariance":
-        # Factor the regression residuals directly to avoid covariance downdates,
-        # which can lose small noise variances or fail for singular residuals.
-        residuals = f_pts.points - f_pts.mean - (x_pts.points - m) @ A.T
-        weighted_residuals = jnp.sqrt(x_pts.wc[:, None]) * residuals
+    # Factor the regression residuals directly to avoid covariance downdates,
+    # which can lose small noise variances or fail for singular residuals.
+    residuals = mean_pts - y_mean - (x_pts.points - m) @ A.T
+    weighted_residuals = jnp.sqrt(x_pts.wc[:, None]) * residuals
 
-        chol_pts = vmap(cov_fn)(x_pts.points)
-        temp = jnp.sqrt(x_pts.wc[:, None, None]) * chol_pts
-
-        # concatenate the blocks properly, it's a bit urk, but what can you do...
-        temp = jnp.transpose(temp, [1, 0, 2]).reshape(temp.shape[1], -1)
-        chol_Q = tria(jnp.concatenate([weighted_residuals.T, temp], axis=1))
-        return A, b, chol_Q
-
-    V_pts = vmap(cov_fn)(x_pts.points)
-    v_f = jnp.sum(x_pts.wc[:, None, None] * V_pts, 0)
-
-    Phi = f_pts.covariance()
-    Q = Phi + v_f - A @ cov @ A.T
-
-    return A, b, 0.5 * (Q + Q.T)
+    weighted_chol_pts = jnp.sqrt(x_pts.wc[:, None, None]) * chol_pts
+    # Lay the per-point factors side by side: (n_pts, d, k) -> (d, n_pts * k).
+    weighted_chol_pts = jnp.transpose(weighted_chol_pts, [1, 0, 2]).reshape(
+        weighted_chol_pts.shape[1], -1
+    )
+    chol_Q = tria(jnp.concatenate([weighted_residuals.T, weighted_chol_pts], axis=1))
+    return A, b, chol_Q
 
 
 def functional(
     fn: Callable[[ArrayLike], Array],
-    S: ArrayLike,
+    chol_S: ArrayLike,
     m: ArrayLike,
-    cov: ArrayLike,
+    chol_cov: ArrayLike,
     quadrature: Quadrature,
-    mode: str = "covariance",
 ) -> tuple[Array, Array, Array]:
     r"""Linearizes a nonlinear function of a Gaussian distribution.
 
     For a given Gaussian distribution $p(x) = N(x \mid m, P)$,
     and $Y = f(X) + \epsilon$, where $\epsilon$ is a zero-mean Gaussian noise
-    with covariance S, this function computes an approximation $Y = A X + b + \epsilon$
-    using the sigma points method given by get_sigma_points.
+    with covariance $S = \mathrm{chol\_S} \, \mathrm{chol\_S}^\top$, this function
+    computes an approximation $Y = A X + b + \epsilon$ using the sigma points of
+    `quadrature`.
 
     Args:
-        fn: The function $Y = f(X) + N(0, S)$.
-            Because the function is linearized, the function should be vectorized.
-        S: The covariance of the noise.
+        fn: The function $f$ in $Y = f(X) + N(0, S)$.
+        chol_S: A generalised Cholesky factor of the noise covariance $S$.
         m: The mean of the Gaussian distribution.
-        cov: The covariance of the Gaussian distribution.
+        chol_cov: A generalised Cholesky factor of the covariance of the Gaussian
+            distribution.
         quadrature: The quadrature object with the weights and sigma-points.
-        mode: The mode of the covariance. Default is 'covariance', which means that cov
-            and cov_fn are given as covariance matrices. Otherwise, the Cholesky factor
-            of the covariances are given.
 
     Returns:
-        A, b, Q: The linearized model parameters $Y = A X + b + N(0, Q)$.
-            Q is either given as a full covariance matrix or as a square root factor depending on the `mode`.
+        A, b, L: The linearized model parameters, where $L$ is a lower-triangular
+            square-root (generalised Cholesky) factor.
 
     Notes:
-        We do not support non-additive noise in this method.
-        If you have a non-additive noise, you should use the `conditional_moments` or
-        the Taylor linearization method.
-        Another solution is to form the covariance function using the quadrature method
-        itself. For example, if you have a function $f(x, q)$, where $q$ is a zero-mean
-        random variable with covariance `S`,
-        you can form the mean and covariance function as follows:
-
-        ```python
-        def linearize_q_part(x):
-            n_dim = S.shape[0]
-            m_q = jnp.zeros(n_dim)
-            A, b, Q = functional(lambda x: f(x, q_sigma_points.points), 0. * S, m_q, S, quadrature, mode)
-            return A, b, Q
-
-        def cov_fn(x):
-            A, b, Q = linearize_q_part(x)
-            return Q + A @ S @ A.T
-
-        def mean_fn(x):
-            A, b, Q = linearize_q_part(x)
-            m_q = jnp.zeros(n_dim)
-            return b + f(x, m_q)
-        ```
-
-        This technique is a bit wasteful due to our current separation of duties between
-        the mean and covariance functions, but as we develop the library further, we
-        will provide a more elegant solution.
+        This method only supports additive noise. For non-additive noise, use
+        `conditional_moments` or the Taylor linearization method.
     """
+    chol_S = jnp.asarray(chol_S)
 
-    # make the equivalent conditional_moments model
-    def mean_fn(x):
-        return fn(x)
+    def mean_and_chol_cov_fn(x: ArrayLike) -> tuple[Array, Array]:
+        return fn(x), chol_S
 
-    def cov_fn(x):
-        return jnp.asarray(S)
-
-    return conditional_moments(mean_fn, cov_fn, m, cov, quadrature, mode)
+    return conditional_moments(mean_and_chol_cov_fn, m, chol_cov, quadrature)

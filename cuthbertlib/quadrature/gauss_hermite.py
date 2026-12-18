@@ -1,62 +1,36 @@
 """Implements Gauss-Hermite quadrature."""
 
 from itertools import product
-from typing import NamedTuple
 
+import jax.numpy as jnp
 import numpy as np
-from jax.typing import ArrayLike
 from numpy.polynomial.hermite_e import hermegauss
 
-from cuthbertlib.quadrature import cubature
-from cuthbertlib.quadrature.common import Quadrature, SigmaPoints
-
-__all__ = ["weights", "GaussHermiteQuadrature"]
-
-
-class GaussHermiteQuadrature(NamedTuple):
-    """Gauss-Hermite quadrature.
-
-    Attributes:
-        wm: The mean weights.
-        wc: The covariance weights.
-        xi: The sigma points.
-    """
-
-    wm: ArrayLike
-    wc: ArrayLike
-    xi: ArrayLike
-
-    def get_sigma_points(self, m: ArrayLike, chol: ArrayLike) -> SigmaPoints:
-        """Get the sigma points.
-
-        Args:
-            m: The mean.
-            chol: The Cholesky factor of the covariance.
-
-        Returns:
-            SigmaPoints: The sigma points.
-        """
-        return cubature.get_sigma_points(m, chol, self.xi, self.wm, self.wc)
+from cuthbertlib.quadrature.types import Quadrature
 
 
 def weights(n_dim: int, order: int = 3) -> Quadrature:
-    """Computes the weights associated with the Gauss-Hermite quadrature method.
+    """Builds the Gauss-Hermite quadrature rule.
 
-    The Hermite polynomial is in the probabilist's version.
+    The rule is the tensor product of the one-dimensional rule with the roots of the
+    probabilists' Hermite polynomial of degree `order`, and has `order ** n_dim`
+    sigma points.
 
     Args:
-        n_dim: Dimensionality of the problem.
-        order: The order of Hermite polynomial. Defaults to 3.
+        n_dim: Dimension of the space.
+        order: Number of points per dimension. Defaults to 3.
 
     Returns:
-        The quadrature object with the weights and sigma-points.
+        The quadrature rule.
 
     References:
-        Simo Särkkä. *Bayesian Filtering and Smoothing.*
-            In: Cambridge University Press 2013.
+        - Särkkä, S. and Svensson, L. (2023). [*Bayesian Filtering and
+          Smoothing*](https://doi.org/10.1017/9781108917407), 2nd ed.
+          Cambridge University Press.
     """
     x, w = hermegauss(order)
     xn = np.array(list(product(*(x,) * n_dim)))
     wn = np.prod(np.array(list(product(*(w,) * n_dim))), 1)
     wn /= np.sqrt(2 * np.pi) ** n_dim
-    return GaussHermiteQuadrature(wm=wn, wc=wn, xi=xn)
+    xn, wn = jnp.asarray(xn), jnp.asarray(wn)
+    return Quadrature(wm=wn, wc=wn, xi=xn)

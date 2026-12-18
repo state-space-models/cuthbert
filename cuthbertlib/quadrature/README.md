@@ -1,38 +1,49 @@
-# Quadrature based linearization
+# Quadrature
 
-This sub-repository is concerned with the problem of forming linear $Y \approx
-A X + b + \epsilon$ (where $\epsilon$ is a zero-mean Gaussian with covariance
-$Q$) approximations to general statistical models $p(y \mid x)$ which either
-exhibit additive noise:
+This sub-repository provides Gaussian quadrature rules, and uses them to form
+linear-Gaussian approximations $Y \approx A X + b + \epsilon$, with $\epsilon$ a
+zero-mean Gaussian with covariance $Q$, of a conditional distribution $p(y \mid x)$
+under $X \sim N(m, P)$.
 
-$$
-p(y \mid x) = N(y; f(x), \Sigma)
-$$
+The rules are built by `cubature.weights`, `gauss_hermite.weights` and
+`unscented.weights`. Each returns a `Quadrature`, whose `get_sigma_points` gives
+the weighted `SigmaPoints` of a Gaussian distribution.
 
-where $f$ is a deterministic function and $\Sigma$ a given covariance matrix,
-or for which the conditional mean and covariance
-
-$$
-\mathbb{E}[Y \mid X=x] = m(x), \quad \mathbb{V}[Y \mid X=x] = c(x)
-$$
-
-are known or can be approximated otherwise.
-This approximation is done by minimizing (approximately for the latter, exactly
-for the former) the expected [Kullback-Leibler divergence](https://en.wikipedia.org/wiki/Kullback%E2%80%93Leibler_divergence)
+The conditional distribution is given either with additive noise,
 
 $$
-A, b, Q = \textrm{arg min } \mathbb{E}_{N(X \mid m, P)}\left[\textrm{KL}(p(y \mid X) \| N(y; AX + b, Q)\right].
+p(y \mid x) = N(y; f(x), \Sigma),
 $$
 
-This can be done either directly in the covariance form (where $\Sigma$ is provided and $Q$ is obtained as covariance matrices) or in the square-root form, more stable but computationally more expensive (where $\Sigma$ is provided as a Cholesky decomposition and $L$ obtained such that $Q = L L^{T}$ is the covariance matrix of interest).
+where $f$ is a deterministic function and $\Sigma$ a given covariance matrix
+(`functional`), or by its conditional mean and covariance (`conditional_moments`),
 
-A typical call to the library would then be:
+$$
+\mathbb{E}[Y \mid X=x] = m(x), \quad \mathbb{V}[Y \mid X=x] = C(x) C(x)^\top.
+$$
+
+The linearization is the statistical linear regression, which minimizes the expected
+[Kullback-Leibler divergence](https://en.wikipedia.org/wiki/Kullback%E2%80%93Leibler_divergence)
+
+$$
+A, b, Q = \textrm{arg min } \mathbb{E}_{N(X \mid m, P)}\left[\textrm{KL}(p(y \mid X) \| N(y; AX + b, Q))\right],
+$$
+
+with the expectations over $X$ approximated by the quadrature rule.
+
+All covariances are handled in square-root form: $P$, $\Sigma$ and the
+conditional covariance are given as generalised Cholesky factors (a
+lower-triangular matrix such as $C(x)$ above, whose outer product is the
+covariance), and $Q$ is returned as a generalised Cholesky factor $L$ with
+$Q = L L^\top$. This is more numerically stable and allows singular noise
+covariances.
+
+A typical call is:
 
 ```python
-mean_fn = lambda x: jnp.sin(x)
-cov_fn = lambda x: 1e-3 * jnp.eye(2)
+mean_and_chol_cov_fn = lambda x: (jnp.sin(x), jnp.sqrt(1e-3) * jnp.eye(2))
 quadrature_method = quadrature.gauss_hermite.weights(n_dim=2, order=3)
 m = jnp.zeros((2,))
-cov = jnp.eye(2)
-A, b, Q = quadrature.conditional_moments(mean_fn, cov_fn, m, cov, quadrature_method, mode="covariance")
+chol_cov = jnp.eye(2)
+A, b, L = quadrature.conditional_moments(mean_and_chol_cov_fn, m, chol_cov, quadrature_method)
 ```
