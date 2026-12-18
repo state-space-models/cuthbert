@@ -1,4 +1,4 @@
-"""Implements the associative statistical linear regression (SLR) Kalman filter."""
+"""Implements associative Gaussian filtering using quadrature."""
 
 from cuthbert.gaussian.moments import non_associative_filter
 from cuthbert.gaussian.moments.associative_filter import filter_combine, init_prepare
@@ -23,7 +23,7 @@ def filter_prepare(
     quadrature: Quadrature,
     key: KeyArray | None = None,
 ) -> LinearizedKalmanFilterState:
-    """Prepare a state for an associative SLR Kalman filter step.
+    """Prepare a state for an associative filter step.
 
     Uses SLR to linearize the dynamics and observation models with the sigma
     points of `quadrature` and builds the associative filtering element.
@@ -49,7 +49,7 @@ def filter_prepare(
         key: JAX random key - not used.
 
     Returns:
-        Prepared state for the associative SLR Kalman filter.
+        Prepared state for the associative filter.
     """
     dummy_state = non_associative_filter.filter_prepare(model_inputs, m0)
     model_inputs = dummy_state.model_inputs

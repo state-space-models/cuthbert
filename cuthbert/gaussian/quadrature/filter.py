@@ -1,4 +1,4 @@
-r"""Statistical linear regression (SLR) Kalman filter.
+r"""Gaussian filtering using quadrature.
 
 Takes a user provided conditional `mean` and `chol_cov` functions to define a
 conditionally linear-Gaussian state space model.
@@ -10,8 +10,8 @@ p(y \mid x) \approx N(y \mid \mathrm{mean}(x), \mathrm{chol\_cov}(x) @ \mathrm{c
 $$
 
 Unlike the linearized moments Kalman filter, which linearizes `mean` around a
-single point with a Jacobian, the SLR Kalman filter uses statistical linear
-regression: the best linear-Gaussian approximation in expectation under a Gaussian
+single point with a Jacobian, this filter uses statistical linear
+regression (SLR): the best linear-Gaussian approximation in expectation under a Gaussian
 over $x$, with expectations computed by a sigma-point quadrature rule. Choosing the
 rule from `cuthbertlib.quadrature` recovers the cubature, Gauss-Hermite
 and unscented Kalman filters.
@@ -45,7 +45,7 @@ def build_filter(
     quadrature: Quadrature,
     associative: bool = False,
 ) -> Filter:
-    """Build SLR Kalman inference filter.
+    """Build a Gaussian inference filter using quadrature.
 
     The Gaussians that the models are linearized with respect to are returned by
     `get_dynamics_params` and `get_observation_params`.
@@ -85,7 +85,7 @@ def build_filter(
             Gaussians.
 
     Returns:
-        SLR Kalman filter object.
+        Filter object.
     """
     if associative:
         return Filter(

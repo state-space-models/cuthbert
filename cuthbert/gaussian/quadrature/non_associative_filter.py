@@ -1,4 +1,4 @@
-"""Implements the non-associative statistical linear regression (SLR) Kalman filter."""
+"""Implements non-associative Gaussian filtering using quadrature."""
 
 from cuthbert.gaussian.moments.non_associative_filter import (
     filter_prepare,
@@ -26,7 +26,7 @@ def filter_combine(
 ) -> LinearizedKalmanFilterState:
     """Combine previous filter state with state prepared with latest model inputs.
 
-    Applies SLR Kalman predict + filter update, using SLR to linearize the
+    Applies a Gaussian predict and filter update, using SLR to linearize the
     dynamics and observation models with the sigma points of `quadrature`.
     The Cholesky factor of each linearization Gaussian must be invertible.
     Not suitable for associative scan.

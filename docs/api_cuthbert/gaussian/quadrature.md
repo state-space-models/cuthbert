@@ -1,4 +1,4 @@
-# Quadrature Filter and Smoother
+# Gaussian Filtering and Smoothing Using Quadrature
 
 ## ::: cuthbert.gaussian.quadrature
 

@@ -1,3 +1,5 @@
+"""Gaussian filtering and smoothing using quadrature and statistical linear regression."""
+
 from cuthbert.gaussian.quadrature import (
     associative_filter,
     non_associative_filter,
