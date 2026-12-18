@@ -41,15 +41,13 @@ def conditional_moments(
         A, b, L: The linearized model parameters, where $L$ is a lower-triangular
             square-root (generalised Cholesky) factor.
     """
-    chol = tria(jnp.asarray(chol_cov))
-    x_pts = quadrature.get_sigma_points(m, chol)
-
+    x_pts = quadrature.get_sigma_points(m, chol_cov)
     mean_pts, chol_pts = jax.vmap(mean_and_chol_cov_fn)(x_pts.points)
     y_pts = x_pts._replace(points=mean_pts)
     y_mean = y_pts.mean
     cross_cov = x_pts.covariance(y_pts)
 
-    A = cho_solve((chol, True), cross_cov).T
+    A = cho_solve((chol_cov, True), cross_cov).T
     b = y_mean - A @ m
 
     # Factor the regression residuals directly to avoid covariance downdates,

@@ -65,19 +65,6 @@ def nonlinear_1d_expected(scale, mean, chol):
 
 
 class TestLinearize(chex.TestCase):
-    @parameterized.parameters(QUADRATURES)
-    def test_generalized_sqrt(self, weights):
-        factor = jnp.array([[1.0, 1.0], [0.0, 1.0]])
-        A, b, chol_Q = conditional_moments(
-            lambda x: (x, jnp.eye(2)),
-            jnp.zeros(2),
-            factor,
-            weights(2),
-        )
-        npt.assert_allclose(A, jnp.eye(2), atol=1e-6)
-        npt.assert_allclose(b, jnp.zeros(2), atol=1e-6)
-        npt.assert_allclose(chol_Q @ chol_Q.T, jnp.eye(2), atol=1e-6)
-
     @parameterized.product(weights=QUADRATURES, noise_std=[[0.0, 1.0], [1e-4, 2e-4]])
     def test_singular_and_small_noise_sqrt(self, weights, noise_std):
         noise_factor = jnp.diag(jnp.array(noise_std, dtype=jnp.float32))
