@@ -27,8 +27,8 @@ References:
 
 from functools import partial
 
-from cuthbert.gaussian.slr import associative_filter, non_associative_filter
-from cuthbert.gaussian.slr.types import (
+from cuthbert.gaussian.quadrature import associative_filter, non_associative_filter
+from cuthbert.gaussian.quadrature.types import (
     GetDynamicsSLR,
     GetObservationSLR,
 )

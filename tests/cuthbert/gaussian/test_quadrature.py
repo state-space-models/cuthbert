@@ -8,7 +8,7 @@ from jax import Array
 from jax.scipy.stats import multivariate_normal
 
 from cuthbert import filter, smoother
-from cuthbert.gaussian import slr
+from cuthbert.gaussian import quadrature
 from cuthbert.inference import Filter
 from cuthbertlib.kalman.generate import generate_lgssm
 from cuthbertlib.quadrature import cubature, gauss_hermite, unscented
@@ -74,7 +74,7 @@ def load_slr_inference(
             ys[model_inputs - 1],
         )
 
-    filter_obj = slr.build_filter(
+    filter_obj = quadrature.build_filter(
         m0,
         chol_P0,
         dynamics_moments,
@@ -180,7 +180,7 @@ def test_linear_filter_and_smoother(
 
         return dynamics_mean_and_chol_cov_func, state.mean, state.chol_cov
 
-    slr_smoother = slr.build_smoother(
+    slr_smoother = quadrature.build_smoother(
         dynamics_moments, QUADRATURES[quadrature_name](x_dim), store_gain=True
     )
     assert slr_smoother.associative
@@ -297,7 +297,7 @@ def _load_nonlinear_inference(chol_Q, chol_R, ys, quad, associative=False):
     def smoother_dynamics_moments(state, model_inputs):
         return lambda x: (_dynamics_fn(x), chol_Q), state.mean, state.chol_cov
 
-    filter_obj = slr.build_filter(
+    filter_obj = quadrature.build_filter(
         m0,
         chol_P0,
         dynamics_moments,
@@ -305,7 +305,7 @@ def _load_nonlinear_inference(chol_Q, chol_R, ys, quad, associative=False):
         quad,
         associative=associative,
     )
-    smoother_obj = slr.build_smoother(smoother_dynamics_moments, quad)
+    smoother_obj = quadrature.build_smoother(smoother_dynamics_moments, quad)
     return filter_obj, smoother_obj, m0, chol_P0, jnp.arange(1, len(ys) + 1)
 
 
@@ -436,7 +436,7 @@ def test_nonlinear_associative_matches_non_associative(seed, quadrature_name):
     model_inputs = jnp.arange(1, num_time_steps + 1)
 
     def run(associative, parallel):
-        filter_obj = slr.build_filter(
+        filter_obj = quadrature.build_filter(
             m0,
             chol_P0,
             dynamics_moments,

@@ -32,7 +32,7 @@ from cuthbert.gaussian.kalman import (
     convert_filter_to_smoother_state,
     smoother_combine,
 )
-from cuthbert.gaussian.slr.types import GetDynamicsSLR
+from cuthbert.gaussian.quadrature.types import GetDynamicsSLR
 from cuthbert.gaussian.types import LinearizedKalmanFilterState
 from cuthbert.inference import Smoother
 from cuthbertlib.kalman import smoothing

@@ -4,7 +4,7 @@ from cuthbert.gaussian.moments.non_associative_filter import (
     filter_prepare,
     init_prepare,
 )
-from cuthbert.gaussian.slr.types import (
+from cuthbert.gaussian.quadrature.types import (
     GetDynamicsSLR,
     GetObservationSLR,
 )
